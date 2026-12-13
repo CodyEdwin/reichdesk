@@ -1,5 +1,12 @@
 # Changelog — reichdesk
 
+## 0.4.0 — 2026-12-13
+
+- **Our own application launcher**: `reich-launch` — GTK4 layer-shell overlay,
+  `.desktop` scanning, incremental search, Enter launch (terminal apps wrapped
+  in foot), Esc close. Bound to `Super+D` and the panel's Apps button.
+- Panel/background/keybindings unchanged; fuzzel no longer required.
+
 ## 0.3.0 — 2026-12-13
 
 - **Our own top panel**: `reich-shell` (GTK4 + `gtk4-layer-shell`) with sway

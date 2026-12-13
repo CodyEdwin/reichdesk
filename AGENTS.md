@@ -31,6 +31,7 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.4.0 — our launcher (`reich-launch`), replacing fuzzel.
 - 0.3.0 — our GTK4 layer-shell panel (`reich-shell`) and background
   (`reich-bg`); direct scan-out disabled for wayvnc.
 - 0.2.0 — switched to headless sway + wayvnc (None auth, Raw), native Java

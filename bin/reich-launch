@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""reich-launch — ReichArch application launcher (GTK4 + wlr-layer-shell).
+
+Scans .desktop files, filters as you type, Enter launches, Esc closes.
+"""
+import glob
+import os
+import shlex
+import subprocess
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Gdk, Gtk, Gtk4LayerShell as LayerShell
+
+CSS = """
+window { background-color: rgba(4, 7, 10, 0.82); }
+.card {
+    background-color: #101720; border: 1px solid #223040; border-radius: 14px;
+    padding: 14px;
+}
+entry {
+    background-color: #0b1118; border: 1px solid #223040; border-radius: 8px;
+    color: #d7dde5; font-size: 15px; padding: 8px;
+}
+list { background: transparent; }
+row { padding: 7px 10px; border-radius: 6px; }
+row:selected { background-color: #1793d1; color: #04121c; }
+label { color: #d7dde5; font-family: monospace; font-size: 13px; }
+label.dim { color: #7b8794; font-size: 11px; }
+"""
+
+
+def apps():
+    out = []
+    seen = set()
+    for d in ("/usr/share/applications", os.path.expanduser("~/.local/share/applications")):
+        for path in glob.glob(os.path.join(d, "*.desktop")):
+            try:
+                name = exec_line = None
+                no_display = hidden = terminal = False
+                in_entry = False
+                for line in open(path, encoding="utf-8", errors="replace"):
+                    line = line.strip()
+                    if line.startswith("["):
+                        in_entry = line == "[Desktop Entry]"
+                        continue
+                    if not in_entry or "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    if k == "Name" and not name:
+                        name = v
+                    elif k == "Exec" and not exec_line:
+                        exec_line = v
+                    elif k == "NoDisplay":
+                        no_display = v.lower() == "true"
+                    elif k == "Hidden":
+                        hidden = v.lower() == "true"
+                    elif k == "Terminal":
+                        terminal = v.lower() == "true"
+                if not name or not exec_line or no_display or hidden or name in seen:
+                    continue
+                seen.add(name)
+                out.append((name, exec_line, terminal))
+            except OSError:
+                continue
+    out.sort(key=lambda x: x[0].lower())
+    return out
+
+
+def clean_exec(cmd):
+    for token in ("%u", "%U", "%f", "%F", "%i", "%c", "%k"):
+        cmd = cmd.replace(token, "")
+    return shlex.split(cmd)
+
+
+class Launcher(Gtk.Window):
+    def __init__(self, app):
+        super().__init__(application=app)
+        self.set_decorated(False)
+        LayerShell.init_for_window(self)
+        LayerShell.set_namespace(self, "reich-launch")
+        LayerShell.set_layer(self, LayerShell.Layer.OVERLAY)
+        for edge in (LayerShell.Edge.TOP, LayerShell.Edge.BOTTOM,
+                     LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT):
+            LayerShell.set_anchor(self, edge, True)
+        LayerShell.set_exclusive_zone(self, 0)
+        LayerShell.set_keyboard_mode(self, LayerShell.KeyboardMode.EXCLUSIVE)
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        outer.set_halign(Gtk.Align.CENTER)
+        outer.set_valign(Gtk.Align.START)
+        outer.set_margin_top(80)
+        outer.set_size_request(560, -1)
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        card.add_css_class("card")
+        outer.append(card)
+        self.set_child(outer)
+
+        self.entry = Gtk.SearchEntry()
+        self.entry.set_placeholder_text("Search applications…")
+        self.entry.connect("search-changed", lambda *_: self.refill())
+        card.append(self.entry)
+
+        self.list = Gtk.ListBox()
+        self.list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.list.connect("row-activated", self.activate)
+        self.list.set_filter_func(lambda row: row.get_visible())
+        sw = Gtk.ScrolledWindow()
+        sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sw.set_min_content_height(300)
+        sw.set_child(self.list)
+        card.append(sw)
+
+        hint = Gtk.Label(label="Enter launch · Esc close")
+        hint.add_css_class("dim")
+        card.append(hint)
+
+        self.all = apps()
+        self.rows = []
+        self.refill()
+
+        key = Gtk.EventControllerKey()
+        key.connect("key-pressed", self.on_key)
+        self.add_controller(key)
+
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS.encode())
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    def refill(self):
+        q = self.entry.get_text().strip().lower()
+        child = self.list.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            self.list.remove(child)
+            child = nxt
+        self.rows = []
+        for name, cmd, terminal in self.all:
+            if q and q not in name.lower():
+                continue
+            row = Gtk.ListBoxRow()
+            lab = Gtk.Label(label=name, xalign=0)
+            row.set_child(lab)
+            row.cmd = cmd
+            row.terminal = terminal
+            self.list.append(row)
+            self.rows.append(row)
+            if len(self.rows) >= 80:
+                break
+        first = self.list.get_row_at_index(0)
+        if first is not None:
+            self.list.select_row(first)
+
+    def on_key(self, controller, keyval, keycode, state):
+        if keyval == Gdk.KEY_Escape:
+            self.get_application().quit()
+            return True
+        if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            row = self.list.get_selected_row()
+            if row is not None:
+                self.activate(self.list, row)
+            return True
+        if keyval in (Gdk.KEY_Down, Gdk.KEY_Up):
+            row = self.list.get_selected_row()
+            idx = row.get_index() if row is not None else 0
+            idx += 1 if keyval == Gdk.KEY_Down else -1
+            nxt = self.list.get_row_at_index(idx)
+            if nxt is not None:
+                self.list.select_row(nxt)
+            return True
+        return False
+
+    def activate(self, listbox, row):
+        cmd = getattr(row, "cmd", None)
+        if not cmd:
+            return
+        try:
+            argv = clean_exec(cmd)
+            if not argv:
+                return
+            if getattr(row, "terminal", False):
+                argv = ["foot", "-e"] + argv
+            subprocess.Popen(argv, start_new_session=True)
+        except Exception:
+            pass
+        self.get_application().quit()
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.reicharch.Launcher")
+
+    def do_activate(self):
+        self.win = Launcher(self)
+        self.win.set_application(self)
+        self.win.present()
+        self.win.entry.grab_focus()
+
+
+if __name__ == "__main__":
+    App().run(None)

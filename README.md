@@ -28,6 +28,8 @@ native Android-surface backend later.
   (security type None, Raw encoding — no TLS/password on localhost).
 - **Our own shell**: `reich-shell` (GTK4 + layer-shell) — workspaces,
   clock, battery, Apps launcher — and `reich-bg` (gradient background).
+- **Our own launcher**: `reich-launch` (GTK4 layer-shell overlay) scans
+  `.desktop` files, filters, Enter launches, Esc closes. `Super+D` / Apps.
 - wayvnc needs direct scan-out disabled for correct captures:
   `WLR_SCENE_DISABLE_DIRECT_SCANOUT=1` (set by `reichdesk`).
 - The ReichArch Android app has a native **Java RFB viewer**

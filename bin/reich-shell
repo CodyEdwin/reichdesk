@@ -109,7 +109,7 @@ class Shell(Gtk.Window):
         apps = Gtk.Button(label="Apps")
         apps.add_css_class("apps")
         apps.set_margin_start(10)
-        apps.connect("clicked", lambda *_: subprocess.Popen(["fuzzel"]))
+        apps.connect("clicked", lambda *_: subprocess.Popen(["reich-launch"]))
         box.append(apps)
 
         provider = Gtk.CssProvider()
