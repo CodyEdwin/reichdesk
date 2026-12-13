@@ -1,5 +1,21 @@
 # Changelog — reichdesk
 
+## 0.19.0 — 2026-12-13
+
+- **Tray context menus**: right-click on a StatusNotifier item renders its
+  `com.canonical.dbusmenu` as layer-shell cards next to the icon. Supports
+  labels/mnemonics, icons, enabled state, separators, check/radio marks,
+  nested submenus (AboutToShow + GetLayout per level) and `Event("clicked")`;
+  cards are destroyed on close, and hover-out closes the stack after a short
+  grace period.
+- Items without a menu (or with a failing menu service) fall back to the SNI
+  `ContextMenu` request.
+- Verified with a fake SNI+dbusmenu provider: layout fetched, flat action and
+  nested action events delivered, disabled rows inert, menu closes on action.
+- Limits: menus are rebuilt on every open (`LayoutUpdated` is not followed),
+  no keyboard navigation or outside-click grab, and submenu coordinates assume
+  the primary output. Panels without a session bus skip tray menus.
+
 ## 0.18.1 — 2026-12-13
 
 - `reichdesk start` launches the initial `foot` inside `$HOME` so an app-side

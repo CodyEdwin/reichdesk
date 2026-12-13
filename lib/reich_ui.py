@@ -132,11 +132,17 @@ button.task.focused { background-color: %(accent)s; color: #04121c; }
 button.task.min { color: %(dim)s; font-style: italic; }
 button.tray { background: transparent; border: none; padding: 0 4px; }
 button.tray:hover { background-color: %(hover)s; border-radius: 4px; }
-.session-menu {
+.session-menu, .tray-menu {
     background-color: %(bg)s; border: 1px solid %(line)s;
     border-radius: 8px; padding: 6px;
 }
-.session-menu button { padding: 6px 10px; }
+.session-menu button, .tray-menu button { padding: 6px 10px; }
+label.tray-menu-title {
+    color: %(dim)s; font-size: %(small)dpx; padding: 2px 6px;
+}
+.tray-menu separator {
+    background-color: %(line)s; min-height: 1px; margin: 3px 2px;
+}
 label.clock { color: %(fg)s; }
 label.batt { color: #43c07a; }
 .notify-layer { background: transparent; }
@@ -152,6 +158,7 @@ label.batt { color: #43c07a; }
         "fg": cfg["panel_fg"],
         "font": font_css(cfg),
         "size": int(cfg["font_size"]),
+        "small": max(9, int(cfg["font_size"]) - 2),
         "dim": "#7b8794",
         "task": "#aeb9c6",
         "hover": "#1b2735",
