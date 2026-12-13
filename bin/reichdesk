@@ -35,6 +35,22 @@ start() {
 output HEADLESS-1 resolution 1280x800
 # a terminal so the desktop is never empty
 exec foot
+
+bar {
+    position top
+    height 26
+    status_command /usr/local/bin/reichdesk-status
+    font pango:monospace 9
+    colors {
+        background #101720
+        statusline #d7dde5
+        separator #223040
+        focused_workspace #1793d1 #1793d1 #04121c
+        active_workspace #1b2735 #1b2735 #d7dde5
+        inactive_workspace #101720 #101720 #7b8794
+        urgent_workspace #e05a5a #e05a5a #04121c
+    }
+}
 EOF
 
     export WLR_BACKENDS=headless

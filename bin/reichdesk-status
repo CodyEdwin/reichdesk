@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""reichdesk-status — i3bar/swaybar status blocks (clock + battery)."""
+import glob
+import json
+import time
+
+
+def battery():
+    for d in glob.glob("/sys/class/power_supply/*"):
+        try:
+            if open(d + "/type").read().strip() != "Battery":
+                continue
+            cap = int(open(d + "/capacity").read().strip())
+            state = open(d + "/status").read().strip()
+            return cap, state
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def main():
+    print('{"version":1}')
+    print("[", flush=True)
+    while True:
+        blocks = [{"name": "clock", "full_text": time.strftime("%H:%M"),
+                   "color": "#d7dde5"}]
+        b = battery()
+        if b:
+            cap, state = b
+            icon = "+" if state == "Charging" else ""
+            color = "#43c07a" if cap > 20 else "#e05a5a"
+            blocks.append({"name": "battery",
+                           "full_text": ("%sBAT %d%%" % (icon, cap)).strip(),
+                           "color": color})
+        print(json.dumps(blocks) + ",", flush=True)
+        time.sleep(5)
+
+
+if __name__ == "__main__":
+    main()
