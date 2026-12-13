@@ -1,5 +1,28 @@
 # Changelog — reichdesk
 
+## 0.10.0 — 2026-12-13
+
+Correctness/UX pass over the WM and panel IPC:
+
+- **Workarea matches the panel**: `PANEL_H` is 30 (reich-shell's exclusive
+  zone), so maximized/centered windows no longer tuck under the top bar.
+- **Panel clicks keep app focus**: clicking the taskbar/panel no longer sends
+  keyboard focus to the layer surface, which used to swallow subsequent keys.
+- **Stable taskbar order**: windows are listed in creation order (`view_order`)
+  instead of MRU order, so task buttons don't jump when focus changes.
+- **Minimize restore fixed**: focusing a minimized window now re-syncs the
+  scene node as well as clearing the flag; restoring from the taskbar works.
+- **Client requests honored**: xdg move/resize/maximize/minimize and X11
+  move/resize/maximize/minimize requests start the same grabs as Alt+drag.
+  Fullscreen requests are logged and ignored (documented limitation).
+- **Lifetime fixes**: xdg unmap now updates mapped state/focus/IPC; X11
+  dissociate clears surface/focus, resyncs visibility and broadcasts.
+- **IPC hardening**: accepted panel clients are nonblocking; a stalled reader is
+  dropped instead of blocking the compositor, and the shell reconnects.
+- Verified over RFB: panel focus retention, minimize→taskbar restore, CSD
+  titlebar drag (xdg request_move), pcmanfm maximize button, stable task order,
+  and the File/Tools menus still working.
+
 ## 0.9.0 — 2026-12-13
 
 - **xdg-popups**: `reich-comp` creates scene trees for popup surfaces (menus,

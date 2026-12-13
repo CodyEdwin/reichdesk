@@ -23,6 +23,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <linux/input-event-codes.h>
+#include <errno.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <xkbcommon/xkbcommon.h>
@@ -55,7 +56,7 @@
 #define OUTPUT_H 800
 #define WINDOW_W 900
 #define WINDOW_H 620
-#define PANEL_H 26
+#define PANEL_H 30
 #define WORKSPACES 4
 
 struct view;
@@ -95,6 +96,7 @@ struct server {
     struct wlr_surface *focused;
     struct wlr_surface *pointer_focus;
     struct wl_list views; /* MRU order, head is most recently focused */
+    struct wl_list view_order; /* creation order, used by the panel taskbar */
     struct view *focused_view;
     int workspace;
     int next_view_id;
@@ -135,6 +137,7 @@ struct ipc_client {
     struct wl_event_source *source;
     char buf[512];
     size_t len;
+    bool broken;
     struct wl_list link;
 };
 
@@ -166,6 +169,7 @@ struct view {
     bool minimized;
     bool maximized;
     struct wl_list link; /* server->views, most recently focused first */
+    struct wl_list order_link; /* server->view_order, creation order */
 };
 
 struct xdg_view {
@@ -173,8 +177,14 @@ struct xdg_view {
     struct wlr_xdg_surface *xdg;
     struct wl_event_source *configure_idle;
     struct wl_listener map;
+    struct wl_listener unmap;
     struct wl_listener destroy;
     struct wl_listener set_title;
+    struct wl_listener request_maximize;
+    struct wl_listener request_minimize;
+    struct wl_listener request_fullscreen;
+    struct wl_listener request_move;
+    struct wl_listener request_resize;
 };
 
 struct layer_view {
@@ -200,6 +210,11 @@ struct x11_view {
     struct wl_listener destroy;
     struct wl_listener request_configure;
     struct wl_listener request_activate;
+    struct wl_listener request_maximize;
+    struct wl_listener request_minimize;
+    struct wl_listener request_fullscreen;
+    struct wl_listener request_move;
+    struct wl_listener request_resize;
     struct wl_listener set_title;
 };
 
@@ -363,8 +378,10 @@ static void view_focus(struct view *v) {
     }
     if (v->workspace != s->workspace) {
         s->workspace = v->workspace;
-        view_sync(s);
     }
+    /* Always resync: focusing is also how a minimized window is restored, and
+     * the scene node must be enabled again before it can be raised. */
+    view_sync(s);
     if (s->focused_view != NULL && s->focused_view != v) {
         view_set_active(s->focused_view, false);
     }
@@ -389,6 +406,15 @@ static void view_clear_focus(struct server *s) {
     focus_surface(s, NULL);
 }
 
+static void view_register(struct view *v) {
+    if (v->link.prev == NULL) {
+        wl_list_insert(&v->server->views, &v->link);
+    }
+    if (v->order_link.prev == NULL) {
+        wl_list_insert(v->server->view_order.prev, &v->order_link);
+    }
+}
+
 static void view_unregister(struct view *v) {
     struct server *s = v->server;
     bool was_focused = s->focused_view == v;
@@ -396,6 +422,11 @@ static void view_unregister(struct view *v) {
         wl_list_remove(&v->link);
         v->link.prev = NULL;
         v->link.next = NULL;
+    }
+    if (v->order_link.prev != NULL) {
+        wl_list_remove(&v->order_link);
+        v->order_link.prev = NULL;
+        v->order_link.next = NULL;
     }
     ipc_broadcast(s);
     if (was_focused) {
@@ -475,6 +506,47 @@ static void view_maximize(struct view *v) {
         wlr_xwayland_surface_set_maximized(xv->xsurface, true, true);
     }
     view_set_geometry(v, wa.x, wa.y, wa.width, wa.height);
+}
+
+/* Begin an interactive move/resize. Used by Alt+drag and by client-initiated
+ * requests (GTK headerbars, X11 _NET_WM_MOVERESIZE). */
+static void start_move(struct view *v) {
+    struct grab *g = &v->server->grab;
+    if (g->view != NULL) {
+        return;
+    }
+    if (v->maximized) {
+        view_restore(v);
+    }
+    g->view = v;
+    g->move = true;
+    g->resize = false;
+    g->cx = v->server->cursor->x;
+    g->cy = v->server->cursor->y;
+    g->sx = v->x;
+    g->sy = v->y;
+    g->sw = v->w;
+    g->sh = v->h;
+}
+
+static void start_resize(struct view *v, uint32_t edges) {
+    struct grab *g = &v->server->grab;
+    if (g->view != NULL) {
+        return;
+    }
+    if (edges == 0) {
+        edges = WLR_EDGE_BOTTOM | WLR_EDGE_RIGHT;
+    }
+    g->view = v;
+    g->move = false;
+    g->resize = true;
+    g->edges = edges;
+    g->cx = v->server->cursor->x;
+    g->cy = v->server->cursor->y;
+    g->sx = v->x;
+    g->sy = v->y;
+    g->sw = v->w;
+    g->sh = v->h;
 }
 
 static void view_snap(struct view *v, int direction) {
@@ -589,14 +661,24 @@ static void view_identity(struct view *v, char *app, size_t app_size,
 }
 
 static void ipc_write(struct ipc_client *c, const char *fmt, ...) {
+    if (c->broken) {
+        return;
+    }
     char buf[768];
     va_list ap;
     va_start(ap, fmt);
     int n = vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    if (n > 0) {
-        size_t len = (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1;
-        send(c->fd, buf, len, MSG_NOSIGNAL);
+    if (n <= 0) {
+        return;
+    }
+    size_t len = (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1;
+    ssize_t sent = send(c->fd, buf, len, MSG_NOSIGNAL);
+    if (sent < 0 || (size_t)sent < len) {
+        /* A stalled panel must never block the compositor. Drop it; the shell
+         * reconnects on the next tick. */
+        c->broken = true;
+        shutdown(c->fd, SHUT_RDWR);
     }
 }
 
@@ -604,7 +686,7 @@ static void ipc_send_state(struct ipc_client *c) {
     struct server *s = c->server;
     ipc_write(c, "state\t%d\n", s->workspace);
     struct view *v;
-    wl_list_for_each(v, &s->views, link) {
+    wl_list_for_each(v, &s->view_order, order_link) {
         if (!v->mapped || v->surface == NULL) {
             continue;
         }
@@ -622,7 +704,9 @@ static void ipc_send_state(struct ipc_client *c) {
 static void ipc_broadcast(struct server *server) {
     struct ipc_client *c;
     wl_list_for_each(c, &server->ipc_clients, link) {
-        ipc_send_state(c);
+        if (!c->broken) {
+            ipc_send_state(c);
+        }
     }
 }
 
@@ -682,6 +766,9 @@ static int ipc_client_read(int fd, uint32_t mask, void *data) {
     struct ipc_client *c = data;
     (void)mask;
     ssize_t n = read(fd, c->buf + c->len, sizeof(c->buf) - c->len - 1);
+    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+        return 0;
+    }
     if (n <= 0) {
         ipc_client_destroy(c);
         return 0;
@@ -705,7 +792,7 @@ static int ipc_accept(int fd, uint32_t mask, void *data) {
     struct server *s = data;
     (void)mask;
     for (;;) {
-        int client_fd = accept4(fd, NULL, NULL, SOCK_CLOEXEC);
+        int client_fd = accept4(fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
         if (client_fd < 0) {
             break;
         }
@@ -868,9 +955,7 @@ static void xdg_view_map(struct wl_listener *listener, void *data) {
     int x = wa.x + (wa.width - w) / 2;
     int y = wa.y + (wa.height - h) / 2;
     view_set_geometry(v, x, y, w, h);
-    if (v->link.prev == NULL) {
-        wl_list_insert(&v->server->views, &v->link);
-    }
+    view_register(v);
     view_sync(v->server);
     view_focus(v);
     wlr_log(WLR_INFO, "mapped xdg view at %d,%d %dx%d", x, y, w, h);
@@ -879,6 +964,60 @@ static void xdg_view_map(struct wl_listener *listener, void *data) {
 static void xdg_view_title(struct wl_listener *listener, void *data) {
     struct xdg_view *view = wl_container_of(listener, view, set_title);
     ipc_broadcast(view->v.server);
+}
+
+static void xdg_view_unmap(struct wl_listener *listener, void *data) {
+    struct xdg_view *view = wl_container_of(listener, view, unmap);
+    struct view *v = &view->v;
+    struct server *s = v->server;
+    v->mapped = false;
+    view_sync(s);
+    ipc_broadcast(s);
+    if (s->focused_view == v) {
+        view_clear_focus(s);
+        struct view *next = view_top_visible(s);
+        if (next != NULL) {
+            view_focus(next);
+        }
+    }
+    if (s->pointer_focus == v->surface) {
+        s->pointer_focus = NULL;
+    }
+}
+
+static void xdg_view_request_maximize(struct wl_listener *listener, void *data) {
+    struct xdg_view *view = wl_container_of(listener, view, request_maximize);
+    if (view->v.mapped) {
+        view_maximize(&view->v);
+    }
+}
+
+static void xdg_view_request_minimize(struct wl_listener *listener, void *data) {
+    struct xdg_view *view = wl_container_of(listener, view, request_minimize);
+    if (view->v.mapped) {
+        view_minimize(&view->v);
+    }
+}
+
+static void xdg_view_request_fullscreen(struct wl_listener *listener,
+                                        void *data) {
+    (void)listener;
+    wlr_log(WLR_DEBUG, "xdg fullscreen request ignored (not implemented)");
+}
+
+static void xdg_view_request_move(struct wl_listener *listener, void *data) {
+    struct xdg_view *view = wl_container_of(listener, view, request_move);
+    if (view->v.mapped) {
+        start_move(&view->v);
+    }
+}
+
+static void xdg_view_request_resize(struct wl_listener *listener, void *data) {
+    struct xdg_view *view = wl_container_of(listener, view, request_resize);
+    struct wlr_xdg_toplevel_resize_event *event = data;
+    if (view->v.mapped) {
+        start_resize(&view->v, event->edges);
+    }
 }
 
 static void xdg_view_destroy(struct wl_listener *listener, void *data) {
@@ -894,8 +1033,14 @@ static void xdg_view_destroy(struct wl_listener *listener, void *data) {
         view_unregister(v);
     }
     wl_list_remove(&view->map.link);
+    wl_list_remove(&view->unmap.link);
     wl_list_remove(&view->destroy.link);
     wl_list_remove(&view->set_title.link);
+    wl_list_remove(&view->request_maximize.link);
+    wl_list_remove(&view->request_minimize.link);
+    wl_list_remove(&view->request_fullscreen.link);
+    wl_list_remove(&view->request_move.link);
+    wl_list_remove(&view->request_resize.link);
     free(view);
 }
 
@@ -921,11 +1066,27 @@ static void server_new_xdg_toplevel(struct wl_listener *listener, void *data) {
     }
 
     view->map.notify = xdg_view_map;
+    view->unmap.notify = xdg_view_unmap;
     view->destroy.notify = xdg_view_destroy;
     view->set_title.notify = xdg_view_title;
+    view->request_maximize.notify = xdg_view_request_maximize;
+    view->request_minimize.notify = xdg_view_request_minimize;
+    view->request_fullscreen.notify = xdg_view_request_fullscreen;
+    view->request_move.notify = xdg_view_request_move;
+    view->request_resize.notify = xdg_view_request_resize;
     wl_signal_add(&xdg->surface->events.map, &view->map);
+    wl_signal_add(&xdg->surface->events.unmap, &view->unmap);
     wl_signal_add(&xdg->events.destroy, &view->destroy);
     wl_signal_add(&xdg->toplevel->events.set_title, &view->set_title);
+    wl_signal_add(&xdg->toplevel->events.request_maximize,
+                  &view->request_maximize);
+    wl_signal_add(&xdg->toplevel->events.request_minimize,
+                  &view->request_minimize);
+    wl_signal_add(&xdg->toplevel->events.request_fullscreen,
+                  &view->request_fullscreen);
+    wl_signal_add(&xdg->toplevel->events.request_move, &view->request_move);
+    wl_signal_add(&xdg->toplevel->events.request_resize,
+                  &view->request_resize);
 
     wlr_log(WLR_INFO, "new xdg toplevel app_id=%s",
             toplevel->app_id ? toplevel->app_id : "?");
@@ -1041,9 +1202,7 @@ static void x11_view_map(struct wl_listener *listener, void *data) {
     int x = wa.x + (wa.width - w) / 2;
     int y = wa.y + (wa.height - h) / 2;
     view_set_geometry(v, x, y, w, h);
-    if (v->link.prev == NULL) {
-        wl_list_insert(&server->views, &v->link);
-    }
+    view_register(v);
     view_sync(server);
     view_focus(v);
     wlr_log(WLR_INFO, "mapped x11 view class=%s at %d,%d %dx%d",
@@ -1099,11 +1258,20 @@ static void x11_view_dissociate(struct wl_listener *listener, void *data) {
         view->unmap.link.prev = NULL;
         view->unmap.link.next = NULL;
     }
-    if (s->focused_view == &view->v) {
-        view_clear_focus(s);
+    if (s->pointer_focus == view->v.surface) {
+        s->pointer_focus = NULL;
     }
     view->v.surface = NULL;
     view->v.mapped = false;
+    if (s->focused_view == &view->v) {
+        view_clear_focus(s);
+        struct view *next = view_top_visible(s);
+        if (next != NULL) {
+            view_focus(next);
+        }
+    }
+    view_sync(s);
+    ipc_broadcast(s);
     view->scene_surface = NULL;
 }
 
@@ -1135,6 +1303,52 @@ static void x11_view_title(struct wl_listener *listener, void *data) {
     ipc_broadcast(view->v.server);
 }
 
+static void x11_view_request_maximize(struct wl_listener *listener, void *data) {
+    struct x11_view *view = wl_container_of(listener, view, request_maximize);
+    if (!view->v.mapped) {
+        return;
+    }
+    if (view->v.maximized) {
+        view_restore(&view->v);
+    } else {
+        view_maximize(&view->v);
+    }
+}
+
+static void x11_view_request_minimize(struct wl_listener *listener, void *data) {
+    struct x11_view *view = wl_container_of(listener, view, request_minimize);
+    struct wlr_xwayland_minimize_event *event = data;
+    if (!view->v.mapped) {
+        return;
+    }
+    if (event->minimize) {
+        view_minimize(&view->v);
+    } else {
+        view_focus(&view->v);
+    }
+}
+
+static void x11_view_request_fullscreen(struct wl_listener *listener,
+                                        void *data) {
+    (void)listener;
+    wlr_log(WLR_DEBUG, "x11 fullscreen request ignored (not implemented)");
+}
+
+static void x11_view_request_move(struct wl_listener *listener, void *data) {
+    struct x11_view *view = wl_container_of(listener, view, request_move);
+    if (view->v.mapped) {
+        start_move(&view->v);
+    }
+}
+
+static void x11_view_request_resize(struct wl_listener *listener, void *data) {
+    struct x11_view *view = wl_container_of(listener, view, request_resize);
+    struct wlr_xwayland_resize_event *event = data;
+    if (view->v.mapped) {
+        start_resize(&view->v, event->edges);
+    }
+}
+
 static void x11_view_destroy(struct wl_listener *listener, void *data) {
     struct x11_view *view = wl_container_of(listener, view, destroy);
     struct server *s = view->v.server;
@@ -1154,6 +1368,11 @@ static void x11_view_destroy(struct wl_listener *listener, void *data) {
     wl_list_remove(&view->dissociate.link);
     wl_list_remove(&view->request_configure.link);
     wl_list_remove(&view->request_activate.link);
+    wl_list_remove(&view->request_maximize.link);
+    wl_list_remove(&view->request_minimize.link);
+    wl_list_remove(&view->request_fullscreen.link);
+    wl_list_remove(&view->request_move.link);
+    wl_list_remove(&view->request_resize.link);
     wl_list_remove(&view->destroy.link);
     wl_list_remove(&view->set_title.link);
     wlr_scene_node_destroy(&view->v.tree->node);
@@ -1186,8 +1405,18 @@ static void server_new_xwayland_surface(struct wl_listener *listener,
     view->destroy.notify = x11_view_destroy;
     view->request_configure.notify = x11_view_request_configure;
     view->request_activate.notify = x11_view_request_activate;
+    view->request_maximize.notify = x11_view_request_maximize;
+    view->request_minimize.notify = x11_view_request_minimize;
+    view->request_fullscreen.notify = x11_view_request_fullscreen;
+    view->request_move.notify = x11_view_request_move;
+    view->request_resize.notify = x11_view_request_resize;
     view->set_title.notify = x11_view_title;
     wl_signal_add(&xs->events.set_title, &view->set_title);
+    wl_signal_add(&xs->events.request_maximize, &view->request_maximize);
+    wl_signal_add(&xs->events.request_minimize, &view->request_minimize);
+    wl_signal_add(&xs->events.request_fullscreen, &view->request_fullscreen);
+    wl_signal_add(&xs->events.request_move, &view->request_move);
+    wl_signal_add(&xs->events.request_resize, &view->request_resize);
     wl_signal_add(&xs->events.associate, &view->associate);
     wl_signal_add(&xs->events.dissociate, &view->dissociate);
     wl_signal_add(&xs->events.destroy, &view->destroy);
@@ -1388,23 +1617,14 @@ static void cursor_button(struct wl_listener *listener, void *data) {
         struct view *v = view_at_node(server, node);
         if (v != NULL) {
             view_focus(v);
-        } else {
-            focus_surface(server, surface);
         }
+        /* Clicks on layer surfaces (panel, background) update pointer focus
+         * only. Stealing the keyboard here would break typing after using the
+         * taskbar. */
+        (void)surface;
         if (v != NULL && mod_any_active(server, XKB_MOD_NAME_ALT, "Mod1")) {
             if (event->button == BTN_LEFT) {
-                if (v->maximized) {
-                    view_restore(v);
-                }
-                g->view = v;
-                g->move = true;
-                g->resize = false;
-                g->cx = server->cursor->x;
-                g->cy = server->cursor->y;
-                g->sx = v->x;
-                g->sy = v->y;
-                g->sw = v->w;
-                g->sh = v->h;
+                start_move(v);
                 wlr_seat_pointer_notify_frame(server->seat);
                 return;
             }
@@ -1422,19 +1642,7 @@ static void cursor_button(struct wl_listener *listener, void *data) {
                 if (server->cursor->y > v->y + v->h - 14) {
                     edges |= WLR_EDGE_BOTTOM;
                 }
-                if (edges == 0) {
-                    edges = WLR_EDGE_BOTTOM | WLR_EDGE_RIGHT;
-                }
-                g->view = v;
-                g->move = false;
-                g->resize = true;
-                g->edges = edges;
-                g->cx = server->cursor->x;
-                g->cy = server->cursor->y;
-                g->sx = v->x;
-                g->sy = v->y;
-                g->sw = v->w;
-                g->sh = v->h;
+                start_resize(v, edges);
                 wlr_seat_pointer_notify_frame(server->seat);
                 return;
             }
@@ -1649,6 +1857,7 @@ int main(int argc, char **argv) {
 
     struct server server = {0};
     wl_list_init(&server.views);
+    wl_list_init(&server.view_order);
     wl_list_init(&server.ipc_clients);
     server.workspace = 0;
     server.next_view_id = 1;

@@ -40,6 +40,10 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.10.0 — correctness pass: panel-aligned workarea, panel clicks keep app
+  focus, stable taskbar order, minimize-restore fix, client move/resize/
+  maximize/minimize requests, xdg unmap/X11 dissociate lifecycle, nonblocking
+  IPC clients.
 - 0.9.0 — xdg-popup support (scene trees, commit/reposition, workarea
   unconstrain, nested popups); pcmanfm X11 menu verified (New Window).
 - 0.8.0 — reich-comp panel IPC (state snapshots + activate/close/workspace),
