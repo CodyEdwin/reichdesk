@@ -6,6 +6,15 @@
 and the desktop shell. It does not own the Android app (ReichArch) or the OS
 tools (`reich-os`).
 
+## Quality bar
+
+- Correctness first: explicit listener lifetimes, checked allocations, no
+  dangling pointers, no configure/commit feedback loops.
+- C compiles with `-Wall -Wextra`; warnings are fixed, not muted.
+- Every milestone documents what it does *not* support yet (input, popups,
+  multi-output, …).
+- No debug-only hacks in shipped paths.
+
 ## Hard rules
 
 1. **Never take DRM master or touch SurfaceFlinger.** The phone display belongs
@@ -25,12 +34,16 @@ bin/reichdesk           start/stop/status wrapper
 scripts/start-desktop.sh
 scripts/stop-desktop.sh
 viewer/                 noVNC assets + websocket proxy (stdlib)
-compositor/             reich-comp (wlroots) — phase 2
+compositor/             reich-comp (wlroots), input-test, comp-harness.sh
 shell/                  reich-shell (layer-shell client) — phase 3
 ```
 
 ## History
 
+- 0.5.0 — `reich-comp` takes virtual pointer/keyboard input from wayvnc
+  (focused-client routing, clean keyboard detach), fixed damage-driven frames,
+  and gains `REICHDESK_COMPOSITOR=reich-comp` as an opt-in session. Added
+  `input-test` and `comp-harness.sh`; the compositor no longer spawns clients.
 - 0.4.0 — our launcher (`reich-launch`), replacing fuzzel.
 - 0.3.0 — our GTK4 layer-shell panel (`reich-shell`) and background
   (`reich-bg`); direct scan-out disabled for wayvnc.
@@ -43,8 +56,10 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 1. ~~In-app viewer~~ — native Java RFB client shipped; noVNC websocket proxy
    kept as a fallback.
-2. `reich-comp`: wlroots headless compositor with a screencopy stream.
-3. `reich-shell`: panel/launcher/workspaces on `wlr-layer-shell`.
+2. `reich-comp`: wlroots scene compositor — xdg-shell, layer-shell,
+   screencopy, xdg-output and virtual input are done; window management,
+   popups and text-input remain before it becomes the default.
+3. ~~`reich-shell`: panel/launcher/workspaces on `wlr-layer-shell`.~~
 4. Native Android surface backend, if feasible without display conflicts.
 
 ## Release

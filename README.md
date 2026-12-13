@@ -13,9 +13,9 @@ starts **headless**:
 ```
 apps (foot, GTK/Qt, ...)
         │
-   Wayland compositor  (sway/wlroots today, our `reich-comp` next)
+   Wayland compositor  (sway today, `reich-comp` in preview)
         │  framebuffer + input
-     VNC :5900  ──>  websocket bridge  ──>  noVNC inside the ReichArch app
+     VNC :5900  ──>  native Java RFB viewer inside the ReichArch app
 ```
 
 This gives us a real Wayland desktop now, while keeping the door open for a
@@ -30,12 +30,19 @@ native Android-surface backend later.
   clock, battery, Apps launcher — and `reich-bg` (gradient background).
 - **Our own launcher**: `reich-launch` (GTK4 layer-shell overlay) scans
   `.desktop` files, filters, Enter launches, Esc closes. `Super+D` / Apps.
+- **Our own compositor**: `reich-comp` (wlroots 0.20 scene graph) implements
+  xdg-shell toplevels, layer-shell, screencopy, xdg-output, and virtual
+  pointer/keyboard input from wayvnc. `REICHDESK_COMPOSITOR=reich-comp`
+  selects it as an opt-in preview; sway remains the default until window
+  management and popups land.
 - wayvnc needs direct scan-out disabled for correct captures:
   `WLR_SCENE_DISABLE_DIRECT_SCANOUT=1` (set by `reichdesk`).
 - The ReichArch Android app has a native **Java RFB viewer**
-  (`DesktopActivity` + `SurfaceView`); tapping 🖥 opens the live desktop.
-- Verified: RFB frame (sway + foot) and the SurfaceView posting frames at
-  ~30 fps. A stdlib websocket proxy + noVNC remains as a browser fallback.
+  (`DesktopActivity` + hardware-accelerated `View`); tapping 🖥 opens the
+  live desktop.
+- Verified: sway frames over RFB at ~30 fps; `reich-comp` renders the panel,
+  background and windows, and routes wayvnc pointer/keyboard events into
+  focused clients.
 
 ## Usage (on the device)
 
@@ -43,18 +50,34 @@ native Android-surface backend later.
 reichdesk start          # headless sway + wayvnc on 127.0.0.1:5900
 reichdesk status
 reichdesk stop
+
+REICHDESK_COMPOSITOR=reich-comp reichdesk restart   # preview our compositor
 ```
 
 Then tap 🖥 in the ReichArch app. Any VNC client can also connect to
 `127.0.0.1:5900` (no TLS, localhost only).
 
+## Building the compositor
+
+```sh
+cd compositor
+make            # reich-comp (needs wlroots-0.20, wayland-server, xkbcommon)
+make tests      # input-test, a tiny xdg-shell key/pointer event logger
+sudo make install
+```
+
+`comp-harness.sh start` runs `reich-comp`, the panel/background and wayvnc on
+`127.0.0.1:5901` on a private runtime dir for testing, without touching the
+shipped session.
+
 ## Roadmap
 
-1. **Viewer**: vendored noVNC + stdlib websocket proxy, Desktop tab in the app.
-2. **Our compositor**: `reich-comp`, a wlroots-based headless compositor with
-   screencopy streaming; replaces Weston.
-3. **Our shell**: `reich-shell` — panel, launcher, workspace switcher, clock,
-   battery, built as a layer-shell client (GTK4 or a custom renderer).
+1. ~~Viewer~~ — native Java RFB client shipped; noVNC websocket proxy kept as
+   a browser fallback.
+2. **Our compositor** — xdg-shell, layer-shell, screencopy, virtual input
+   done. Next: window management (raise/focus stacking, move, close),
+   xdg-popups, text-input for IME, then flip the default from sway.
+3. ~~Our shell~~ — `reich-shell` panel, `reich-bg`, `reich-launch`.
 4. **Native surface** (long term): Android Surface + EGL backend for GPU
    latency, if we can integrate without disturbing SurfaceFlinger.
 

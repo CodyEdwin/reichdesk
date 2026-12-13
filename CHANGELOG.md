@@ -1,5 +1,25 @@
 # Changelog — reichdesk
 
+## 0.5.0 — 2026-12-13
+
+- **`reich-comp` input**: virtual keyboard/pointer from wayvnc now drive the
+  focused client — absolute pointer warping, pointer focus/enter/leave,
+  button/axis forwarding, key and modifier events. Keyboard listeners are
+  detached on device destroy (fixes a `wlr_keyboard_finish` assertion when a
+  viewer disconnects) and replaced cleanly per connection.
+- **Damage-driven rendering**: the 60 Hz commit timer is gone; the scene
+  commits on output frame events and schedules a first frame per output.
+- **Output lifetime**: per-output frame/destroy listeners are removed with the
+  output instead of leaking.
+- **Session opt-in**: `REICHDESK_COMPOSITOR=reich-comp reichdesk restart`
+  starts our compositor, panel, background and terminal; sway stays the
+  default until window management lands. wayvnc uses `--render-cursor`.
+- **Test tools**: `input-test` (xdg-shell client that logs input events) and
+  `comp-harness.sh` (isolated compositor + wayvnc on 5901). The compositor no
+  longer spawns session clients itself.
+- Docs: README/AGENTS updated with the milestone boundary (no popups, window
+  management, multi-output or text-input yet).
+
 ## 0.4.0 — 2026-12-13
 
 - **Our own application launcher**: `reich-launch` — GTK4 layer-shell overlay,

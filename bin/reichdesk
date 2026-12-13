@@ -1,39 +1,56 @@
 #!/bin/sh
-# reichdesk — headless Wayland desktop (sway + wayvnc on 127.0.0.1:5900).
+# reichdesk — headless Wayland desktop (compositor + wayvnc on 127.0.0.1:5900).
 # Runs inside the ReichArch chroot as the desktop user.
+#
+# REICHDESK_COMPOSITOR=sway (default) or reich-comp. The reich-comp session is
+# an opt-in preview: it lacks popups, server-side decorations and multi-output.
 set -u
 RUNTIME=${XDG_RUNTIME_DIR:-$HOME/.run}
 export XDG_RUNTIME_DIR="$RUNTIME"
+COMPOSITOR=${REICHDESK_COMPOSITOR:-sway}
+case "$COMPOSITOR" in
+    sway) SOCKET=${REICHDESK_SOCKET:-wayland-1} ;;
+    reich-comp) SOCKET=${REICHDESK_SOCKET:-wayland-reich} ;;
+    *)
+        echo "reichdesk: unknown compositor '$COMPOSITOR' (sway|reich-comp)" >&2
+        exit 2
+        ;;
+esac
 CONF=${REICHDESK_CONF:-$HOME/.config/reichdesk/sway.conf}
-SWAY_PID=$RUNTIME/reichdesk-sway.pid
+COMP_PID=$RUNTIME/reichdesk-comp.pid
 VNC_PID=$RUNTIME/reichdesk-vnc.pid
-SWAY_LOG=${REICHDESK_SWAY_LOG:-/tmp/reichdesk-sway.log}
+COMP_LOG=${REICHDESK_COMP_LOG:-/tmp/reichdesk-$COMPOSITOR.log}
 VNC_LOG=${REICHDESK_VNC_LOG:-/tmp/reichdesk-wayvnc.log}
-PORT=5900
-SOCKET=wayland-1
+PORT=${REICHDESK_PORT:-5900}
 
 stop() {
     if [ -f "$VNC_PID" ]; then kill "$(cat "$VNC_PID")" 2>/dev/null || true; fi
-    if [ -f "$SWAY_PID" ]; then kill "$(cat "$SWAY_PID")" 2>/dev/null || true; fi
+    if [ -f "$COMP_PID" ]; then kill "$(cat "$COMP_PID")" 2>/dev/null || true; fi
     pkill -x wayvnc 2>/dev/null || true
     pkill -x sway 2>/dev/null || true
     pkill -x swaybg 2>/dev/null || true
+    pkill -x foot 2>/dev/null || true
+    pkill -f /usr/local/bin/reich-comp 2>/dev/null || true
     pkill -f /usr/local/bin/reich-bg 2>/dev/null || true
     pkill -f /usr/local/bin/reich-launch 2>/dev/null || true
     pkill -f /usr/local/bin/reich-shell 2>/dev/null || true
-    rm -f "$VNC_PID" "$SWAY_PID" "$RUNTIME/$SOCKET" "$RUNTIME/$SOCKET.lock" "$RUNTIME/reichdesk.pid" 2>/dev/null || true
+    rm -f "$VNC_PID" "$COMP_PID" "$RUNTIME/reichdesk-sway.pid" \
+        "$RUNTIME/$SOCKET" "$RUNTIME/$SOCKET.lock" \
+        "$RUNTIME/reichdesk.pid" 2>/dev/null || true
     echo "reichdesk: stopped"
 }
 
-start() {
-    mkdir -p "$RUNTIME" "$(dirname "$CONF")" 2>/dev/null || true
-    chmod 700 "$RUNTIME" 2>/dev/null || true
-    if [ -f "$VNC_PID" ] && kill -0 "$(cat "$VNC_PID" 2>/dev/null)" 2>/dev/null; then
-        echo "reichdesk: already running"
-        return 0
-    fi
-    stop >/dev/null 2>&1 || true
+wait_socket() {
+    i=0
+    while [ "$i" -lt 50 ]; do
+        [ -S "$RUNTIME/$SOCKET" ] && return 0
+        sleep 0.1
+        i=$((i + 1))
+    done
+    return 1
+}
 
+start_sway() {
     [ -f "$CONF" ] || cat > "$CONF" <<'EOF'
 # ReichArch desktop session
 output HEADLESS-1 resolution 1280x800
@@ -66,26 +83,62 @@ EOF
     export LIBSEAT_BACKEND=builtin
     export WAYLAND_DISPLAY="$SOCKET"
 
-    sway -c "$CONF" -d >"$SWAY_LOG" 2>&1 &
-    echo $! > "$SWAY_PID"
+    sway -c "$CONF" -d >"$COMP_LOG" 2>&1 &
+    echo $! > "$COMP_PID"
     sleep 3
+}
+
+start_reich_comp() {
+    # The compositor itself is display-agnostic; the session clients are
+    # started here so each concern stays in its own process.
+    export WLR_RENDERER=pixman
+    reich-comp "$SOCKET" >"$COMP_LOG" 2>&1 &
+    echo $! > "$COMP_PID"
+    if ! wait_socket; then
+        echo "reichdesk: reich-comp did not create $SOCKET (see $COMP_LOG)" >&2
+        stop >/dev/null 2>&1 || true
+        return 1
+    fi
+    export WAYLAND_DISPLAY="$SOCKET"
+    env LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so GDK_BACKEND=wayland \
+        reich-bg >/tmp/reich-bg.log 2>&1 &
+    env LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so GDK_BACKEND=wayland \
+        reich-shell >/tmp/reich-shell.log 2>&1 &
+    foot >/tmp/foot.log 2>&1 &
+}
+
+start() {
+    mkdir -p "$RUNTIME" "$(dirname "$CONF")" 2>/dev/null || true
+    chmod 700 "$RUNTIME" 2>/dev/null || true
+    if [ -f "$VNC_PID" ] && kill -0 "$(cat "$VNC_PID" 2>/dev/null)" 2>/dev/null; then
+        echo "reichdesk: already running"
+        return 0
+    fi
+    stop >/dev/null 2>&1 || true
+
+    if [ "$COMPOSITOR" = "reich-comp" ]; then
+        start_reich_comp || return 1
+    else
+        start_sway
+    fi
+
     wayvnc -r 127.0.0.1 "$PORT" >"$VNC_LOG" 2>&1 &
     echo $! > "$VNC_PID"
     sleep 2
 
-    if kill -0 "$(cat "$SWAY_PID")" 2>/dev/null && \
+    if kill -0 "$(cat "$COMP_PID")" 2>/dev/null && \
        kill -0 "$(cat "$VNC_PID")" 2>/dev/null; then
-        echo "reichdesk: sway + wayvnc on 127.0.0.1:$PORT"
+        echo "reichdesk: $COMPOSITOR + wayvnc on 127.0.0.1:$PORT"
         echo "  wayland: $SOCKET"
     else
-        echo "reichdesk: failed to start (see $SWAY_LOG and $VNC_LOG)" >&2
+        echo "reichdesk: failed to start (see $COMP_LOG and $VNC_LOG)" >&2
         return 1
     fi
 }
 
 status() {
     if [ -f "$VNC_PID" ] && kill -0 "$(cat "$VNC_PID" 2>/dev/null)" 2>/dev/null; then
-        echo "reichdesk: running (pid $(cat "$VNC_PID"), 127.0.0.1:$PORT)"
+        echo "reichdesk: running ($COMPOSITOR, pid $(cat "$VNC_PID"), 127.0.0.1:$PORT)"
         ss -ltn 2>/dev/null | grep -q ":$PORT " && echo "  vnc: listening"
     else
         echo "reichdesk: stopped"
