@@ -1,5 +1,24 @@
 # Changelog — reichdesk
 
+## 0.8.0 — 2026-12-13
+
+- **Panel IPC**: `reich-comp` now serves a Unix socket
+  (`$XDG_RUNTIME_DIR/reich-comp.sock`) with line-based state snapshots
+  (`state`, `window id ws state app title`, `end`) and commands (`activate`,
+  `close`, `workspace`). Updates are pushed on focus, workspace, minimize,
+  map/unmap, destroy and title changes.
+- **Taskbar**: `reich-shell` connects to the IPC and renders real workspace
+  buttons plus one task button per window on the active workspace (focused and
+  minimized styles, tooltip, left-click activate, middle-click close). The
+  panel is full width; clock/Apps stay right-aligned.
+- Sway fallback remains: with no IPC socket the panel uses `swaymsg`; it
+  retries the socket if the compositor restarts.
+- Fixed a compositor freeze: the IPC listener accepted in a loop on a
+  blocking socket, blocking the Wayland event loop. The listener is
+  nonblocking now.
+- Limits: no tray/notifications yet, taskbar shows the active workspace only,
+  no window grouping, single output.
+
 ## 0.7.0 — 2026-12-13
 
 - **Window management in `reich-comp`** (the xfwm4 role): one window model for

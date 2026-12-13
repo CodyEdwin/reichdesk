@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 /*
  * reich-comp — the ReichArch Wayland compositor.
  *
@@ -15,12 +16,15 @@
  */
 #define _POSIX_C_SOURCE 200809L
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
 #include <linux/input-event-codes.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <xkbcommon/xkbcommon.h>
 
 #include <wayland-server-core.h>
@@ -93,6 +97,10 @@ struct server {
     struct wl_list views; /* MRU order, head is most recently focused */
     struct view *focused_view;
     int workspace;
+    int next_view_id;
+    int ipc_fd;
+    struct wl_event_source *ipc_source;
+    struct wl_list ipc_clients;
     struct grab grab;
     bool consumed_keys[256];
     struct wlr_scene_output *scene_output;
@@ -120,6 +128,15 @@ struct server {
     struct wl_listener cursor_frame;
 };
 
+struct ipc_client {
+    struct server *server;
+    int fd;
+    struct wl_event_source *source;
+    char buf[512];
+    size_t len;
+    struct wl_list link;
+};
+
 struct output_state {
     struct server *server;
     struct wlr_scene_output *scene_output;
@@ -143,6 +160,7 @@ struct view {
     int x, y, w, h;
     int rx, ry, rw, rh;
     int workspace;
+    int id;
     bool mapped;
     bool minimized;
     bool maximized;
@@ -155,6 +173,7 @@ struct xdg_view {
     struct wl_event_source *configure_idle;
     struct wl_listener map;
     struct wl_listener destroy;
+    struct wl_listener set_title;
 };
 
 struct layer_view {
@@ -180,9 +199,11 @@ struct x11_view {
     struct wl_listener destroy;
     struct wl_listener request_configure;
     struct wl_listener request_activate;
+    struct wl_listener set_title;
 };
 
 static void focus_surface(struct server *server, struct wlr_surface *surface);
+static void ipc_broadcast(struct server *server);
 
 static void output_frame(struct wl_listener *listener, void *data) {
     struct output_state *out = wl_container_of(listener, out, frame);
@@ -356,6 +377,7 @@ static void view_focus(struct view *v) {
     focus_surface(s, v->surface);
     view_set_active(v, true);
     view_raise(v);
+    ipc_broadcast(s);
 }
 
 static void view_clear_focus(struct server *s) {
@@ -374,6 +396,7 @@ static void view_unregister(struct view *v) {
         v->link.prev = NULL;
         v->link.next = NULL;
     }
+    ipc_broadcast(s);
     if (was_focused) {
         s->focused_view = NULL;
         focus_surface(s, NULL);
@@ -480,6 +503,7 @@ static void view_minimize(struct view *v) {
     v->minimized = true;
     struct server *s = v->server;
     view_sync(s);
+    ipc_broadcast(s);
     if (s->focused_view == v) {
         view_clear_focus(s);
         struct view *next = view_top_visible(s);
@@ -496,6 +520,7 @@ static void view_move_workspace(struct view *v, int workspace) {
     struct server *s = v->server;
     v->workspace = workspace;
     view_sync(s);
+    ipc_broadcast(s);
     if (s->focused_view == v) {
         view_clear_focus(s);
         struct view *next = view_top_visible(s);
@@ -521,12 +546,221 @@ static void switch_workspace(struct server *s, int workspace) {
     }
     s->workspace = workspace;
     view_sync(s);
+    ipc_broadcast(s);
     struct view *v = view_top_visible(s);
     if (v != NULL) {
         view_focus(v);
     } else {
         view_clear_focus(s);
     }
+}
+
+/* ---------------- panel IPC ---------------- */
+
+static void ipc_sanitize(char *text) {
+    for (; *text != '\0'; text++) {
+        if (*text == '\t' || *text == '\n' || *text == '\r') {
+            *text = ' ';
+        }
+    }
+}
+
+static void view_identity(struct view *v, char *app, size_t app_size,
+                          char *title, size_t title_size) {
+    app[0] = '\0';
+    title[0] = '\0';
+    if (v->kind == VIEW_XDG) {
+        struct xdg_view *xv = v->impl;
+        const char *a = xv->xdg->toplevel->app_id;
+        const char *t = xv->xdg->toplevel->title;
+        snprintf(app, app_size, "%s", a != NULL ? a : "window");
+        snprintf(title, title_size, "%s", t != NULL ? t : app);
+    } else {
+        struct x11_view *xv = v->impl;
+        struct wlr_xwayland_surface *xs = xv->xsurface;
+        snprintf(app, app_size, "%s", xs->class != NULL ? xs->class : "window");
+        snprintf(title, title_size, "%s",
+                 xs->title != NULL ? xs->title
+                                   : (xs->class != NULL ? xs->class : "window"));
+    }
+    ipc_sanitize(app);
+    ipc_sanitize(title);
+}
+
+static void ipc_write(struct ipc_client *c, const char *fmt, ...) {
+    char buf[768];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    if (n > 0) {
+        size_t len = (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1;
+        send(c->fd, buf, len, MSG_NOSIGNAL);
+    }
+}
+
+static void ipc_send_state(struct ipc_client *c) {
+    struct server *s = c->server;
+    ipc_write(c, "state\t%d\n", s->workspace);
+    struct view *v;
+    wl_list_for_each(v, &s->views, link) {
+        if (!v->mapped || v->surface == NULL) {
+            continue;
+        }
+        char app[64];
+        char title[192];
+        view_identity(v, app, sizeof(app), title, sizeof(title));
+        char state = v == s->focused_view ? 'f'
+                                         : (v->minimized ? 'm' : '-');
+        ipc_write(c, "window\t%d\t%d\t%c\t%s\t%s\n", v->id, v->workspace,
+                  state, app, title);
+    }
+    ipc_write(c, "end\n");
+}
+
+static void ipc_broadcast(struct server *server) {
+    struct ipc_client *c;
+    wl_list_for_each(c, &server->ipc_clients, link) {
+        ipc_send_state(c);
+    }
+}
+
+static struct view *view_by_id(struct server *s, int id) {
+    struct view *v;
+    wl_list_for_each(v, &s->views, link) {
+        if (v->id == id) {
+            return v;
+        }
+    }
+    return NULL;
+}
+
+static void ipc_handle_command(struct server *s, char *line) {
+    char *save = NULL;
+    char *cmd = strtok_r(line, " \t", &save);
+    if (cmd == NULL) {
+        return;
+    }
+    if (strcmp(cmd, "activate") == 0) {
+        char *arg = strtok_r(NULL, " \t", &save);
+        if (arg != NULL) {
+            struct view *v = view_by_id(s, atoi(arg));
+            if (v != NULL) {
+                view_focus(v);
+            }
+        }
+    } else if (strcmp(cmd, "close") == 0) {
+        char *arg = strtok_r(NULL, " \t", &save);
+        if (arg != NULL) {
+            struct view *v = view_by_id(s, atoi(arg));
+            if (v != NULL) {
+                view_close(v);
+            }
+        }
+    } else if (strcmp(cmd, "workspace") == 0) {
+        char *arg = strtok_r(NULL, " \t", &save);
+        if (arg != NULL) {
+            int ws = atoi(arg);
+            if (ws >= 0 && ws < WORKSPACES) {
+                switch_workspace(s, ws);
+            }
+        }
+    }
+}
+
+static void ipc_client_destroy(struct ipc_client *c) {
+    if (c->source != NULL) {
+        wl_event_source_remove(c->source);
+    }
+    wl_list_remove(&c->link);
+    close(c->fd);
+    free(c);
+}
+
+static int ipc_client_read(int fd, uint32_t mask, void *data) {
+    struct ipc_client *c = data;
+    (void)mask;
+    ssize_t n = read(fd, c->buf + c->len, sizeof(c->buf) - c->len - 1);
+    if (n <= 0) {
+        ipc_client_destroy(c);
+        return 0;
+    }
+    c->len += (size_t)n;
+    c->buf[c->len] = '\0';
+    char *start = c->buf;
+    char *newline;
+    while ((newline = strchr(start, '\n')) != NULL) {
+        *newline = '\0';
+        ipc_handle_command(c->server, start);
+        start = newline + 1;
+    }
+    size_t rest = strlen(start);
+    memmove(c->buf, start, rest + 1);
+    c->len = rest;
+    return 0;
+}
+
+static int ipc_accept(int fd, uint32_t mask, void *data) {
+    struct server *s = data;
+    (void)mask;
+    for (;;) {
+        int client_fd = accept4(fd, NULL, NULL, SOCK_CLOEXEC);
+        if (client_fd < 0) {
+            break;
+        }
+        struct ipc_client *c = calloc(1, sizeof(*c));
+        if (c == NULL) {
+            close(client_fd);
+            continue;
+        }
+        c->server = s;
+        c->fd = client_fd;
+        c->source = wl_event_loop_add_fd(s->event_loop, client_fd,
+                                         WL_EVENT_READABLE, ipc_client_read, c);
+        if (c->source == NULL) {
+            close(client_fd);
+            free(c);
+            continue;
+        }
+        wl_list_insert(&s->ipc_clients, &c->link);
+        ipc_send_state(c);
+    }
+    return 0;
+}
+
+static void ipc_setup(struct server *s) {
+    const char *runtime = getenv("XDG_RUNTIME_DIR");
+    if (runtime == NULL) {
+        return;
+    }
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    int n = snprintf(addr.sun_path, sizeof(addr.sun_path),
+                     "%s/reich-comp.sock", runtime);
+    if (n < 0 || (size_t)n >= sizeof(addr.sun_path)) {
+        wlr_log(WLR_ERROR, "ipc socket path too long");
+        return;
+    }
+    unlink(addr.sun_path);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (fd < 0) {
+        return;
+    }
+    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        close(fd);
+        wlr_log(WLR_ERROR, "ipc bind failed: %s", addr.sun_path);
+        return;
+    }
+    chmod(addr.sun_path, 0600);
+    if (listen(fd, 8) < 0) {
+        close(fd);
+        return;
+    }
+    s->ipc_fd = fd;
+    s->ipc_source = wl_event_loop_add_fd(s->event_loop, fd, WL_EVENT_READABLE,
+                                         ipc_accept, s);
+    wlr_log(WLR_INFO, "panel ipc on %s", addr.sun_path);
 }
 
 /* ---------------- xdg-shell ---------------- */
@@ -559,6 +793,11 @@ static void xdg_view_map(struct wl_listener *listener, void *data) {
     wlr_log(WLR_INFO, "mapped xdg view at %d,%d %dx%d", x, y, w, h);
 }
 
+static void xdg_view_title(struct wl_listener *listener, void *data) {
+    struct xdg_view *view = wl_container_of(listener, view, set_title);
+    ipc_broadcast(view->v.server);
+}
+
 static void xdg_view_destroy(struct wl_listener *listener, void *data) {
     struct xdg_view *view = wl_container_of(listener, view, destroy);
     struct view *v = &view->v;
@@ -573,6 +812,7 @@ static void xdg_view_destroy(struct wl_listener *listener, void *data) {
     }
     wl_list_remove(&view->map.link);
     wl_list_remove(&view->destroy.link);
+    wl_list_remove(&view->set_title.link);
     free(view);
 }
 
@@ -588,6 +828,7 @@ static void server_new_xdg_toplevel(struct wl_listener *listener, void *data) {
     view->v.server = server;
     view->v.kind = VIEW_XDG;
     view->v.impl = view;
+    view->v.id = server->next_view_id++;
     view->v.workspace = server->workspace;
     view->xdg = xdg;
     view->v.tree = wlr_scene_xdg_surface_create(server->xdg_tree, xdg);
@@ -598,8 +839,10 @@ static void server_new_xdg_toplevel(struct wl_listener *listener, void *data) {
 
     view->map.notify = xdg_view_map;
     view->destroy.notify = xdg_view_destroy;
+    view->set_title.notify = xdg_view_title;
     wl_signal_add(&xdg->surface->events.map, &view->map);
     wl_signal_add(&xdg->events.destroy, &view->destroy);
+    wl_signal_add(&xdg->toplevel->events.set_title, &view->set_title);
 
     wlr_log(WLR_INFO, "new xdg toplevel app_id=%s",
             toplevel->app_id ? toplevel->app_id : "?");
@@ -730,6 +973,7 @@ static void x11_view_unmap(struct wl_listener *listener, void *data) {
     struct server *s = v->server;
     v->mapped = false;
     view_sync(s);
+    ipc_broadcast(s);
     if (s->focused_view == v) {
         view_clear_focus(s);
         struct view *next = view_top_visible(s);
@@ -803,6 +1047,11 @@ static void x11_view_request_activate(struct wl_listener *listener,
     }
 }
 
+static void x11_view_title(struct wl_listener *listener, void *data) {
+    struct x11_view *view = wl_container_of(listener, view, set_title);
+    ipc_broadcast(view->v.server);
+}
+
 static void x11_view_destroy(struct wl_listener *listener, void *data) {
     struct x11_view *view = wl_container_of(listener, view, destroy);
     struct server *s = view->v.server;
@@ -823,6 +1072,7 @@ static void x11_view_destroy(struct wl_listener *listener, void *data) {
     wl_list_remove(&view->request_configure.link);
     wl_list_remove(&view->request_activate.link);
     wl_list_remove(&view->destroy.link);
+    wl_list_remove(&view->set_title.link);
     wlr_scene_node_destroy(&view->v.tree->node);
     free(view);
 }
@@ -840,6 +1090,7 @@ static void server_new_xwayland_surface(struct wl_listener *listener,
     view->v.server = server;
     view->v.kind = VIEW_X11;
     view->v.impl = view;
+    view->v.id = server->next_view_id++;
     view->v.workspace = server->workspace;
     view->xsurface = xs;
     view->v.tree = wlr_scene_tree_create(server->xdg_tree);
@@ -852,6 +1103,8 @@ static void server_new_xwayland_surface(struct wl_listener *listener,
     view->destroy.notify = x11_view_destroy;
     view->request_configure.notify = x11_view_request_configure;
     view->request_activate.notify = x11_view_request_activate;
+    view->set_title.notify = x11_view_title;
+    wl_signal_add(&xs->events.set_title, &view->set_title);
     wl_signal_add(&xs->events.associate, &view->associate);
     wl_signal_add(&xs->events.dissociate, &view->dissociate);
     wl_signal_add(&xs->events.destroy, &view->destroy);
@@ -1313,13 +1566,16 @@ int main(int argc, char **argv) {
 
     struct server server = {0};
     wl_list_init(&server.views);
+    wl_list_init(&server.ipc_clients);
     server.workspace = 0;
+    server.next_view_id = 1;
     server.display = wl_display_create();
     if (server.display == NULL) {
         wlr_log(WLR_ERROR, "wl_display_create failed");
         return 1;
     }
     server.event_loop = wl_display_get_event_loop(server.display);
+    ipc_setup(&server);
     server.backend = wlr_headless_backend_create(
         wl_display_get_event_loop(server.display));
     if (server.backend == NULL) {

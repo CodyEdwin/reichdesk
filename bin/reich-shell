@@ -7,6 +7,7 @@ Run by sway on the desktop session.
 import glob
 import json
 import os
+import socket
 import subprocess
 import time
 
@@ -14,7 +15,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gtk4LayerShell", "1.0")
-from gi.repository import Gdk, GLib, Gtk, Gtk4LayerShell as LayerShell
+from gi.repository import Gdk, GLib, Gtk, Gtk4LayerShell as LayerShell, Pango
 
 CSS = """
 window { background-color: #101720; }
@@ -27,6 +28,13 @@ button {
 button:hover { background-color: #1b2735; color: #d7dde5; }
 button.focused { background-color: #1793d1; color: #04121c; font-weight: bold; }
 button.apps { color: #d7dde5; border: 1px solid #223040; }
+button.task {
+    background: transparent; border: none; border-radius: 4px;
+    padding: 0 8px; color: #aeb9c6;
+}
+button.task:hover { background-color: #1b2735; color: #d7dde5; }
+button.task.focused { background-color: #1793d1; color: #04121c; }
+button.task.min { color: #5f6b7a; font-style: italic; }
 label.clock { color: #d7dde5; }
 label.batt { color: #43c07a; }
 """
@@ -52,6 +60,79 @@ def swaymsg(*args):
         return ""
 
 
+class Ipc:
+    """Line protocol with reich-comp: state/workspace/window snapshots."""
+
+    def __init__(self, shell):
+        self.shell = shell
+        self.sock = None
+        self.buf = ""
+        self.ready = False
+        path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", ""),
+                            "reich-comp.sock")
+        try:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.settimeout(1.0)
+            s.connect(path)
+            s.setblocking(False)
+            self.sock = s
+            GLib.io_add_watch(s.fileno(), GLib.IO_IN | GLib.IO_HUP, self.on_io)
+        except OSError:
+            self.sock = None
+
+    @property
+    def active(self):
+        return self.sock is not None
+
+    def send(self, line):
+        if self.sock is None:
+            return
+        try:
+            self.sock.sendall((line + "\n").encode())
+        except OSError:
+            self.sock = None
+
+    def on_io(self, fd, cond):
+        if cond & (GLib.IO_HUP | GLib.IO_ERR):
+            self.sock = None
+            return False
+        try:
+            data = self.sock.recv(4096)
+        except BlockingIOError:
+            return True
+        except OSError:
+            self.sock = None
+            return False
+        if not data:
+            self.sock = None
+            return False
+        self.buf += data.decode("utf-8", "replace")
+        while "\n" in self.buf:
+            line, self.buf = self.buf.split("\n", 1)
+            self.handle(line)
+        return True
+
+    def handle(self, line):
+        parts = line.split("\t")
+        if parts[0] == "state" and len(parts) >= 2:
+            self.ws = int(parts[1])
+            self.windows = []
+        elif parts[0] == "window" and len(parts) >= 6:
+            try:
+                self.windows.append({
+                    "id": int(parts[1]),
+                    "ws": int(parts[2]),
+                    "state": parts[3],
+                    "app": parts[4],
+                    "title": parts[5],
+                })
+            except ValueError:
+                pass
+        elif parts[0] == "end":
+            self.ready = True
+            self.shell.render_ipc(self.ws, self.windows)
+
+
 def battery():
     for d in glob.glob("/sys/class/power_supply/*"):
         try:
@@ -71,6 +152,13 @@ class Shell(Gtk.Window):
         find_swaysock()
         self.set_decorated(False)
         self.set_resizable(False)
+        display = Gdk.Display.get_default()
+        width = 1280
+        if display is not None:
+            mon = display.get_monitors().get_item(0)
+            if mon is not None:
+                width = mon.get_geometry().width
+        self.set_default_size(width, 30)
 
         LayerShell.init_for_window(self)
         LayerShell.set_namespace(self, "reich-shell")
@@ -92,6 +180,10 @@ class Shell(Gtk.Window):
 
         self.wsbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         box.append(self.wsbox)
+
+        self.taskbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self.taskbox.set_margin_start(12)
+        box.append(self.taskbox)
 
         spacer = Gtk.Box()
         spacer.set_hexpand(True)
@@ -119,13 +211,68 @@ class Shell(Gtk.Window):
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
         self.last_ws = None
-        self.refresh_ws()
+        self.last_ipc = None
+        self.last_ipc_try = 0.0
+        self.ipc = Ipc(self)
+        if not self.ipc.active:
+            self.refresh_ws()
         self.refresh_clock()
         self.refresh_battery()
-        GLib.timeout_add_seconds(1, self.refresh_ws)
+        GLib.timeout_add_seconds(1, self.tick_ws)
         GLib.timeout_add_seconds(1, self.refresh_clock)
         GLib.timeout_add_seconds(10, self.refresh_battery)
         self.present()
+
+    def tick_ws(self):
+        if not self.ipc.active and time.time() - self.last_ipc_try > 2:
+            self.last_ipc_try = time.time()
+            self.ipc = Ipc(self)
+        if not self.ipc.active or not self.ipc.ready:
+            self.refresh_ws()
+        return True
+
+    def clear_box(self, box):
+        child = box.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            box.remove(child)
+            child = nxt
+
+    def render_ipc(self, ws, windows):
+        sig = (ws, tuple((w["id"], w["state"], w["title"]) for w in windows))
+        if sig == self.last_ipc:
+            return
+        self.last_ipc = sig
+        self.clear_box(self.wsbox)
+        for i in range(4):
+            b = Gtk.Button(label=str(i + 1))
+            if i == ws:
+                b.add_css_class("focused")
+            b.connect("clicked", lambda _b, n=i: self.ipc.send("workspace %d" % n))
+            self.wsbox.append(b)
+
+        self.clear_box(self.taskbox)
+        for w in windows:
+            if w["ws"] != ws:
+                continue
+            label = Gtk.Label(label=w["title"] or w["app"])
+            label.set_ellipsize(Pango.EllipsizeMode.END)
+            label.set_max_width_chars(26)
+            b = Gtk.Button()
+            b.set_child(label)
+            b.add_css_class("task")
+            if w["state"] == "f":
+                b.add_css_class("focused")
+            elif w["state"] == "m":
+                b.add_css_class("min")
+            b.set_tooltip_text("%s — %s" % (w["app"], w["title"]))
+            b.connect("clicked", lambda _b, i=w["id"]: self.ipc.send("activate %d" % i))
+            click = Gtk.GestureClick()
+            click.set_button(2)
+            click.connect("pressed",
+                          lambda _g, _n, _x, _y, i=w["id"]: self.ipc.send("close %d" % i))
+            b.add_controller(click)
+            self.taskbox.append(b)
 
     def refresh_ws(self):
         try:
