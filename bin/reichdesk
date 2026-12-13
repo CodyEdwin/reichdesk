@@ -143,7 +143,9 @@ start_reich_comp() {
         reich-shell >"$RUNTIME/reich-shell.log" 2>&1 &
     env LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so GDK_BACKEND=wayland \
         reich-desktop >"$RUNTIME/reich-desktop.log" 2>&1 &
-    foot >"$RUNTIME/foot.log" 2>&1 &
+    # Start the terminal in the login directory; an app-side launch/root cwd
+    # would otherwise land on "/".
+    (cd "${HOME:-/home/reich}" 2>/dev/null; exec foot) >"$RUNTIME/foot.log" 2>&1 &
 }
 
 start() {

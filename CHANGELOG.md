@@ -1,5 +1,15 @@
 # Changelog — reichdesk
 
+## 0.18.1 — 2026-12-13
+
+- `reichdesk start` launches the initial `foot` inside `$HOME` so an app-side
+  start (root cwd `/`) no longer opens the terminal at the filesystem root.
+- Session bootstrap (`session.sh`, app asset) mounts a private devpts on
+  `rootfs/dev/pts` when `ptmx` is missing or unusable; a host tmpfs previously
+  made PTY allocation fail with `ENODEV` (`foot: failed to open PTY`).
+- Verified: stop + root `su` launch brings up reich-comp, panel, desktop and a
+  working terminal; no global `/dev/pts` mount is touched.
+
 ## 0.18.0 — 2026-12-13
 
 - **Configurable panel height**: `panel_height` in `ui.conf` (default 30, range
