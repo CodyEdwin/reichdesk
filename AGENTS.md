@@ -40,6 +40,8 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.10.1 — xdg state-aware maximize/minimize; X11 maximize toggle; documented
+  that X11 windows have no server-side decorations yet (next milestone).
 - 0.10.0 — correctness pass: panel-aligned workarea, panel clicks keep app
   focus, stable taskbar order, minimize-restore fix, client move/resize/
   maximize/minimize requests, xdg unmap/X11 dissociate lifecycle, nonblocking

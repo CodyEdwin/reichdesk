@@ -1,5 +1,14 @@
 # Changelog — reichdesk
 
+## 0.10.1 — 2026-12-13
+
+- xdg maximize/minimize requests follow the client's requested state
+  (`wlr_xdg_toplevel.requested`). X11 maximize requests toggle our state because
+  the X11 event carries no direction and the surface flags are not updated yet.
+- Documented the decoration gap: X11 windows are currently undecorated (no
+  server-side titlebars). Use Super+M/H/Q, Alt+drag/right-drag or the taskbar;
+  SSD titlebars are the next milestone.
+
 ## 0.10.0 — 2026-12-13
 
 Correctness/UX pass over the WM and panel IPC:

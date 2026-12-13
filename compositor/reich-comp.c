@@ -987,15 +987,25 @@ static void xdg_view_unmap(struct wl_listener *listener, void *data) {
 
 static void xdg_view_request_maximize(struct wl_listener *listener, void *data) {
     struct xdg_view *view = wl_container_of(listener, view, request_maximize);
-    if (view->v.mapped) {
+    if (!view->v.mapped) {
+        return;
+    }
+    if (view->xdg->toplevel->requested.maximized) {
         view_maximize(&view->v);
+    } else {
+        view_restore(&view->v);
     }
 }
 
 static void xdg_view_request_minimize(struct wl_listener *listener, void *data) {
     struct xdg_view *view = wl_container_of(listener, view, request_minimize);
-    if (view->v.mapped) {
+    if (!view->v.mapped) {
+        return;
+    }
+    if (view->xdg->toplevel->requested.minimized) {
         view_minimize(&view->v);
+    } else {
+        view_focus(&view->v);
     }
 }
 
@@ -1308,6 +1318,10 @@ static void x11_view_request_maximize(struct wl_listener *listener, void *data) 
     if (!view->v.mapped) {
         return;
     }
+    /* X11's request_maximize does not tell us whether the client is adding or
+     * removing the state, and the surface flags are not updated yet. Our own
+     * maximize state matches the client's, so toggle it like a maximize
+     * button. */
     if (view->v.maximized) {
         view_restore(&view->v);
     } else {
