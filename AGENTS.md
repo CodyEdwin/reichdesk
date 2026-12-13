@@ -48,3 +48,7 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 Tag `vX.Y.Z`, keep `CHANGELOG.md` current, and sync the integration bits into
 `ReichArch` (app assets/Java).
+
+## Language policy
+
+- **JVM/Android code: Java only. Never Kotlin.**
