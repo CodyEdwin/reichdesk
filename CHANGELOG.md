@@ -1,5 +1,24 @@
 # Changelog — reichdesk
 
+## 0.7.0 — 2026-12-13
+
+- **Window management in `reich-comp`** (the xfwm4 role): one window model for
+  Wayland and X11 views, click-to-focus/raise, MRU focus stack, Alt+Tab
+  cycling, four workspaces, maximize/restore, directional snap (left/right
+  halves), minimize, close, and Alt+drag move / Alt+right-drag resize.
+- **Keyboard shortcuts**: Super+Return (foot), Super+D (launcher), Super+Q
+  (close), Super+M (maximize/restore), Super+H (minimize), Super+Left/Right
+  (snap), Super+Up (maximize), Super+Down (restore), Super+1..4 (workspace),
+  Super+Shift+1..4 (move window), Alt+Tab, Alt+F4. Shortcuts are not stolen
+  from exclusive layer surfaces (launcher/menus).
+- Workarea respects the 26 px panel; new windows open centred on the active
+  workspace. Hit-testing resolves CSD shadows/subsurfaces to their toplevel.
+- **Launcher**: Escape now closes the search entry itself (Gtk.SearchEntry
+  consumed it before).
+- Limits: no panel taskbar yet (minimized windows are restored by Alt+Tab
+  when another window exists), no xdg-popups, no server-side titlebars, no
+  fullscreen, single output.
+
 ## 0.6.0 — 2026-12-13
 
 - **XWayland in `reich-comp`**: X11 clients now work (installed

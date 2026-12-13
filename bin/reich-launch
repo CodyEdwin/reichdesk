@@ -102,6 +102,10 @@ class Launcher(Gtk.Window):
         self.entry = Gtk.SearchEntry()
         self.entry.set_placeholder_text("Search applications…")
         self.entry.connect("search-changed", lambda *_: self.refill())
+        # SearchEntry consumes Escape to clear the query; close the launcher
+        # instead of leaving it open.
+        self.entry.connect("stop-search",
+                           lambda *_: self.get_application().quit())
         card.append(self.entry)
 
         self.list = Gtk.ListBox()

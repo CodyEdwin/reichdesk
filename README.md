@@ -58,6 +58,21 @@ REICHDESK_COMPOSITOR=reich-comp reichdesk restart   # preview our compositor
 Then tap 🖥 in the ReichArch app. Any VNC client can also connect to
 `127.0.0.1:5900` (no TLS, localhost only).
 
+## Window manager shortcuts (reich-comp)
+
+| Keys | Action |
+| --- | --- |
+| Super+Return / Super+D | terminal / application launcher |
+| Alt+Tab | cycle windows (MRU) |
+| Super+Q / Alt+F4 | close focused window |
+| Super+M | maximize / restore |
+| Super+H | minimize |
+| Super+Left / Right | snap to left / right half |
+| Super+Up / Super+Down | maximize / restore |
+| Super+1..4 | switch workspace |
+| Super+Shift+1..4 | move focused window to workspace |
+| Alt+drag / Alt+right-drag | move / resize window |
+
 ## Building the compositor
 
 ```sh
@@ -75,10 +90,10 @@ shipped session.
 
 1. ~~Viewer~~ — native Java RFB client shipped; noVNC websocket proxy kept as
    a browser fallback.
-2. **Our compositor** — xdg-shell, layer-shell, screencopy, virtual input and
-   XWayland done. Next: interactive move/resize, maximize/minimize, alt-tab,
-   workspaces, panel taskbar, xdg-popups, text-input; then flip the default
-   from sway. File manager: pcmanfm (X11) via XWayland.
+2. **Our compositor** — xdg-shell, layer-shell, screencopy, virtual input,
+   XWayland and window management done. Next: panel taskbar/workspace state
+   over IPC, xdg-popups, server-side titlebars, text-input; then flip the
+   default from sway. File manager: pcmanfm (X11) via XWayland.
 3. ~~Our shell~~ — `reich-shell` panel, `reich-bg`, `reich-launch`.
 4. **Native surface** (long term): Android Surface + EGL backend for GPU
    latency, if we can integrate without disturbing SurfaceFlinger.
