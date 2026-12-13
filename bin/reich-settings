@@ -96,6 +96,11 @@ class Settings(Gtk.ApplicationWindow):
         field(grid, row, "Font size", self.font_size)
         row += 1
 
+        self.panel_height = Gtk.SpinButton.new_with_range(24, 48, 1)
+        self.panel_height.set_value(self.ui["panel_height"])
+        field(grid, row, "Panel height", self.panel_height)
+        row += 1
+
         self.panel_bg = Gtk.Entry()
         self.panel_bg.set_text(self.ui["panel_bg"])
         field(grid, row, "Panel background (#rrggbb)", self.panel_bg)
@@ -125,8 +130,8 @@ class Settings(Gtk.ApplicationWindow):
 
         note = Gtk.Label(
             label="Panel, launcher, wallpaper and window titlebars update "
-                  "immediately. Font sizes above 16 px need a taller panel "
-                  "and are not offered yet.")
+                  "immediately. Panel height changes apply live; maximized "
+                  "windows take the new workarea on the next maximize.")
         note.set_wrap(True)
         note.set_xalign(0)
         note.add_css_class("dim-label")
@@ -190,6 +195,7 @@ class Settings(Gtk.ApplicationWindow):
         cfg = {
             "font_family": self.font_family.get_text(),
             "font_size": self.font_size.get_value_as_int(),
+            "panel_height": self.panel_height.get_value_as_int(),
             "panel_bg": self.panel_bg.get_text(),
             "panel_fg": self.panel_fg.get_text(),
             "panel_accent": self.panel_accent.get_text(),

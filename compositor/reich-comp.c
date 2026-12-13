@@ -61,7 +61,6 @@
 #define OUTPUT_H 800
 #define WINDOW_W 900
 #define WINDOW_H 620
-#define PANEL_H 30
 #define WORKSPACES 4
 
 struct view;
@@ -347,8 +346,8 @@ static void server_new_output(struct wl_listener *listener, void *data) {
 static struct wlr_box workarea(struct server *s) {
     struct wlr_box box;
     wlr_output_layout_get_box(s->output_layout, NULL, &box);
-    box.y += PANEL_H;
-    box.height -= PANEL_H;
+    box.y += s->ui.panel_height;
+    box.height -= s->ui.panel_height;
     if (box.height < 1) {
         box.height = 1;
     }

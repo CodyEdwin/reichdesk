@@ -13,6 +13,7 @@
 struct ui_config {
     char font_family[64];
     double font_size;
+    int panel_height;
     char panel_bg[16];
     char panel_fg[16];
     char panel_accent[16];

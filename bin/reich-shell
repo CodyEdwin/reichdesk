@@ -286,20 +286,24 @@ class Shell(Gtk.Window):
             mon = display.get_monitors().get_item(0)
             if mon is not None:
                 width = mon.get_geometry().width
-        self.set_default_size(width, 30)
+        self.ui = reich_ui.load()
+        self.width = width
+        height = self.ui["panel_height"]
+        self.set_default_size(width, height)
 
         LayerShell.init_for_window(self)
         LayerShell.set_namespace(self, "reich-shell")
         LayerShell.set_layer(self, LayerShell.Layer.TOP)
         for edge in (LayerShell.Edge.TOP, LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT):
             LayerShell.set_anchor(self, edge, True)
-        LayerShell.set_exclusive_zone(self, 30)
+        LayerShell.set_exclusive_zone(self, height)
         LayerShell.set_keyboard_mode(self, LayerShell.KeyboardMode.NONE)
 
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         box.set_margin_start(6)
         box.set_margin_end(6)
-        box.set_size_request(-1, 30)
+        box.set_size_request(-1, height)
+        self.panel_box = box
         self.set_child(box)
 
         brand = Gtk.Label(label="ReichArch")
@@ -363,7 +367,6 @@ class Shell(Gtk.Window):
                          lambda *_: subprocess.Popen(["reich-settings"]))
         box.append(settings)
 
-        self.ui = reich_ui.load()
         self.provider = Gtk.CssProvider()
         self.provider.load_from_data(reich_ui.panel_css(self.ui).encode())
         Gtk.StyleContext.add_provider_for_display(
@@ -444,6 +447,10 @@ class Shell(Gtk.Window):
     def reload_ui(self):
         self.ui = reich_ui.load()
         self.provider.load_from_data(reich_ui.panel_css(self.ui).encode())
+        height = self.ui["panel_height"]
+        self.set_default_size(self.width, height)
+        self.panel_box.set_size_request(-1, height)
+        LayerShell.set_exclusive_zone(self, height)
         return True
 
     def tick_ws(self):

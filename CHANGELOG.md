@@ -1,5 +1,15 @@
 # Changelog — reichdesk
 
+## 0.18.0 — 2026-12-13
+
+- **Configurable panel height**: `panel_height` in `ui.conf` (default 30, range
+  20–60). `reich-shell` resizes its layer surface/exclusive zone live on
+  SIGHUP; `reich-comp` uses the configured height for workarea/centering and
+  reloads it on SIGUSR1. Settings exposes a 24–48 px spin row; maximized
+  windows adopt the new workarea on the next maximize.
+- Verified live 38 → 30 px resize from the panel; windows stay clear of the
+  bar.
+
 ## 0.17.0 — 2026-12-13
 
 - **Desktop context menu** as a layer-shell card at the pointer (Open
