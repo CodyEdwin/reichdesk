@@ -1,5 +1,10 @@
 # Changelog — reichdesk
 
+## 0.11.1 — 2026-12-13
+
+- Defensive NULL handling in the decor API so a failed titlebar allocation
+  cannot crash focus/size/title updates.
+
 ## 0.11.0 — 2026-12-13
 
 - **Server-side titlebars for X11 windows** (`compositor/decor.c/.h`):

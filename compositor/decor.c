@@ -188,6 +188,9 @@ struct wlr_scene_tree *decor_tree(struct decor *decor) {
 }
 
 void decor_set_size(struct decor *decor, int width) {
+    if (decor == NULL) {
+        return;
+    }
     if (width < DECOR_MIN_WIDTH) {
         width = DECOR_MIN_WIDTH;
     }
@@ -199,6 +202,9 @@ void decor_set_size(struct decor *decor, int width) {
 }
 
 void decor_set_title(struct decor *decor, const char *title) {
+    if (decor == NULL) {
+        return;
+    }
     const char *value = title != NULL && title[0] != '\0' ? title : "Window";
     if (strncmp(decor->title, value, sizeof(decor->title)) == 0) {
         return;
@@ -208,6 +214,9 @@ void decor_set_title(struct decor *decor, const char *title) {
 }
 
 void decor_set_focused(struct decor *decor, bool focused) {
+    if (decor == NULL) {
+        return;
+    }
     if (decor->focused == focused) {
         return;
     }
@@ -221,7 +230,8 @@ bool decor_contains(struct decor *decor, double y) {
 }
 
 enum decor_button decor_button_at(struct decor *decor, double x, double y) {
-    if (!decor_contains(decor, y) || x < 0 || x >= decor->width) {
+    if (decor == NULL || !decor_contains(decor, y) || x < 0 ||
+        x >= decor->width) {
         return DECOR_BUTTON_NONE;
     }
     double right = decor->width;
