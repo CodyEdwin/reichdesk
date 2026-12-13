@@ -138,10 +138,10 @@ start_reich_comp() {
         export DISPLAY
     fi
     env LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so GDK_BACKEND=wayland \
-        reich-bg >/tmp/reich-bg.log 2>&1 &
+        reich-bg >"$RUNTIME/reich-bg.log" 2>&1 &
     env LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so GDK_BACKEND=wayland \
-        reich-shell >/tmp/reich-shell.log 2>&1 &
-    foot >/tmp/foot.log 2>&1 &
+        reich-shell >"$RUNTIME/reich-shell.log" 2>&1 &
+    foot >"$RUNTIME/foot.log" 2>&1 &
 }
 
 start() {

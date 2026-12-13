@@ -1,5 +1,11 @@
 # Changelog — reichdesk
 
+## 0.13.1 — 2026-12-13
+
+- Client logs (background, panel, terminal) go to the per-user
+  `$XDG_RUNTIME_DIR` instead of `/tmp`, avoiding permission failures when stale
+  root-owned logs exist.
+
 ## 0.13.0 — 2026-12-13
 
 - **Our compositor is now the default session.** `reichdesk start|restart`
