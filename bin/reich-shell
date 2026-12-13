@@ -80,7 +80,6 @@ class Notifications:
     """org.freedesktop.Notifications host rendered as layer-shell cards."""
 
     def __init__(self, app):
-        self.app = app
         self.next_id = 1
         self.active = {}
         self.win = None

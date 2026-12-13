@@ -210,9 +210,12 @@ struct layer_view {
     struct server *server;
     struct wlr_layer_surface_v1 *layer_surface;
     struct wlr_scene_layer_surface_v1 *scene_layer;
-    struct wl_event_source *configure_idle;
+    struct wl_listener commit;
     struct wl_listener map;
     struct wl_listener destroy;
+    bool configured;
+    uint32_t last_desired_w;
+    uint32_t last_desired_h;
 };
 
 /* An XWayland toplevel. The wlr_surface only exists between associate and
@@ -1329,8 +1332,14 @@ static void server_new_xdg_toplevel(struct wl_listener *listener, void *data) {
         server->event_loop, xdg_configure_idle, view);
 }
 
+static void layer_view_configure(struct layer_view *view);
+
 static void layer_view_map(struct wl_listener *listener, void *data) {
     struct layer_view *view = wl_container_of(listener, view, map);
+    /* The first commit can arrive before the layer surface is initialized;
+     * configuring again on map gives fixed-size surfaces (switcher,
+     * notifications) their actual size. */
+    layer_view_configure(view);
     if (view->layer_surface->current.keyboard_interactive !=
         ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE) {
         view_clear_focus(view->server);
@@ -1354,18 +1363,35 @@ static void layer_view_destroy(struct wl_listener *listener, void *data) {
         server->pointer_focus = NULL;
     }
     wl_list_remove(&view->map.link);
+    wl_list_remove(&view->commit.link);
     wl_list_remove(&view->destroy.link);
     free(view);
 }
 
-static void layer_configure_idle(void *data) {
-    struct layer_view *view = data;
-    view->configure_idle = NULL;
-    if (view->layer_surface->output != NULL &&
-        view->layer_surface->initialized) {
-        struct wlr_box full = {0, 0, OUTPUT_W, OUTPUT_H};
-        struct wlr_box usable = full;
-        wlr_scene_layer_surface_v1_configure(view->scene_layer, &full, &usable);
+/* Configure on the client's commit, not before it: layer-shell clients send
+ * their desired size/anchors in the initial commit, and dynamically sized
+ * surfaces (notifications, switcher) change size later. Reconfigure only when
+ * the desired size actually changes to avoid configure/commit loops. */
+static void layer_view_configure(struct layer_view *view) {
+    struct wlr_layer_surface_v1 *layer = view->layer_surface;
+    if (layer->output == NULL || !layer->initialized) {
+        return;
+    }
+    struct wlr_box full = {0, 0, OUTPUT_W, OUTPUT_H};
+    struct wlr_box usable = full;
+    wlr_scene_layer_surface_v1_configure(view->scene_layer, &full, &usable);
+    view->configured = true;
+    view->last_desired_w = layer->current.desired_width;
+    view->last_desired_h = layer->current.desired_height;
+}
+
+static void layer_view_commit(struct wl_listener *listener, void *data) {
+    struct layer_view *view = wl_container_of(listener, view, commit);
+    struct wlr_layer_surface_v1 *layer = view->layer_surface;
+    if (!view->configured ||
+        layer->current.desired_width != view->last_desired_w ||
+        layer->current.desired_height != view->last_desired_h) {
+        layer_view_configure(view);
     }
 }
 
@@ -1395,13 +1421,10 @@ static void server_new_layer_surface(struct wl_listener *listener, void *data) {
     }
     view->map.notify = layer_view_map;
     view->destroy.notify = layer_view_destroy;
+    view->commit.notify = layer_view_commit;
     wl_signal_add(&surface->surface->events.map, &view->map);
+    wl_signal_add(&surface->surface->events.commit, &view->commit);
     wl_signal_add(&surface->events.destroy, &view->destroy);
-
-    /* The surface is not "initialized" yet inside the new_surface handler;
-     * defer one loop iteration so the configure is valid. */
-    view->configure_idle = wl_event_loop_add_idle(
-        server->event_loop, layer_configure_idle, view);
 }
 
 static void x11_view_map(struct wl_listener *listener, void *data) {
@@ -2250,6 +2273,15 @@ int main(int argc, char **argv) {
     server.layers[LAYER_TOP] = wlr_scene_tree_create(&server.scene->tree);
     server.layers[LAYER_OVERLAY] = wlr_scene_tree_create(&server.scene->tree);
     server.fullscreen_tree = wlr_scene_tree_create(&server.scene->tree);
+
+    /* Make the stacking explicit instead of relying on tree creation order:
+     * background, bottom, normal windows, top, overlay, fullscreen. */
+    wlr_scene_node_raise_to_top(&server.layers[LAYER_BACKGROUND]->node);
+    wlr_scene_node_raise_to_top(&server.layers[LAYER_BOTTOM]->node);
+    wlr_scene_node_raise_to_top(&server.xdg_tree->node);
+    wlr_scene_node_raise_to_top(&server.layers[LAYER_TOP]->node);
+    wlr_scene_node_raise_to_top(&server.layers[LAYER_OVERLAY]->node);
+    wlr_scene_node_raise_to_top(&server.fullscreen_tree->node);
 
     server.xdg_shell = wlr_xdg_shell_create(server.display, 3);
     server.layer_shell = wlr_layer_shell_v1_create(server.display, 4);

@@ -1,5 +1,15 @@
 # Changelog — reichdesk
 
+## 0.13.2 — 2026-12-13
+
+- **Layer-surface sizing fix**: layer surfaces are configured from their
+  commit (desired size/anchors) and reconfigured once on map, instead of a
+  single pre-commit configure. Dynamically sized/fixed-size layer surfaces
+  (notification stack, future overlays) now get their real surface size;
+  panel/background behavior is unchanged.
+- Alt+Tab stays instant MRU cycling; the experimental switcher overlay was
+  removed rather than shipped half-working (documented limitation).
+
 ## 0.13.1 — 2026-12-13
 
 - Client logs (background, panel, terminal) go to the per-user
