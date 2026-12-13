@@ -1,5 +1,18 @@
 # Changelog — reichdesk
 
+## 0.9.0 — 2026-12-13
+
+- **xdg-popups**: `reich-comp` creates scene trees for popup surfaces (menus,
+  dropdowns, tooltips) under the parent window/popup, repositions them on
+  commit/reposition, and unconstrains them to the workarea. Nested popups are
+  supported. The scene helper owns the popup tree lifetime.
+- **X11 menus verified**: pcmanfm's File menu maps as an override-redirect
+  window at the requested screen position; clicking "New Window" opened a
+  second managed window. (X11 OR handling existed since 0.6.0, now covered by
+  a real menu test.)
+- Limits: Wayland popup grabs (click-outside dismissal/keyboard navigation)
+  are not implemented; X11 menus behave normally.
+
 ## 0.8.0 — 2026-12-13
 
 - **Panel IPC**: `reich-comp` now serves a Unix socket

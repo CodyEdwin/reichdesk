@@ -113,6 +113,7 @@ struct server {
 
     struct wl_listener new_output;
     struct wl_listener new_xdg_toplevel;
+    struct wl_listener new_xdg_popup;
     struct wl_listener new_layer_surface;
     struct wl_listener new_xwayland_surface;
     struct wl_listener xwayland_ready;
@@ -761,6 +762,88 @@ static void ipc_setup(struct server *s) {
     s->ipc_source = wl_event_loop_add_fd(s->event_loop, fd, WL_EVENT_READABLE,
                                          ipc_accept, s);
     wlr_log(WLR_INFO, "panel ipc on %s", addr.sun_path);
+}
+
+/* ---------------- xdg-popups ---------------- */
+
+struct popup_view {
+    struct server *server;
+    struct wlr_xdg_popup *popup;
+    struct wlr_scene_tree *tree;
+    struct wl_listener commit;
+    struct wl_listener reposition;
+    struct wl_listener destroy;
+};
+
+static struct wlr_scene_tree *tree_for_surface(struct server *s,
+                                               struct wlr_surface *surface) {
+    struct view *v;
+    wl_list_for_each(v, &s->views, link) {
+        if (v->surface == surface) {
+            return v->tree;
+        }
+    }
+    struct wlr_xdg_surface *xdg =
+        wlr_xdg_surface_try_from_wlr_surface(surface);
+    if (xdg != NULL && xdg->role == WLR_XDG_SURFACE_ROLE_POPUP &&
+        xdg->data != NULL) {
+        return xdg->data;
+    }
+    return s->xdg_tree;
+}
+
+static void popup_position(struct popup_view *pv) {
+    struct wlr_box geo = pv->popup->current.geometry;
+    wlr_scene_node_set_position(&pv->tree->node, geo.x, geo.y);
+    struct wlr_box box = workarea(pv->server);
+    wlr_xdg_popup_unconstrain_from_box(pv->popup, &box);
+}
+
+static void popup_commit(struct wl_listener *listener, void *data) {
+    struct popup_view *pv = wl_container_of(listener, pv, commit);
+    popup_position(pv);
+}
+
+static void popup_reposition(struct wl_listener *listener, void *data) {
+    struct popup_view *pv = wl_container_of(listener, pv, reposition);
+    popup_position(pv);
+}
+
+static void popup_destroy(struct wl_listener *listener, void *data) {
+    struct popup_view *pv = wl_container_of(listener, pv, destroy);
+    wl_list_remove(&pv->commit.link);
+    wl_list_remove(&pv->reposition.link);
+    wl_list_remove(&pv->destroy.link);
+    /* The scene xdg-surface helper destroys its tree with the xdg surface. */
+    free(pv);
+}
+
+static void server_new_xdg_popup(struct wl_listener *listener, void *data) {
+    struct server *server = wl_container_of(listener, server, new_xdg_popup);
+    struct wlr_xdg_popup *popup = data;
+
+    struct popup_view *pv = calloc(1, sizeof(*pv));
+    if (pv == NULL) {
+        return;
+    }
+    pv->server = server;
+    pv->popup = popup;
+    struct wlr_scene_tree *parent_tree =
+        tree_for_surface(server, popup->parent);
+    pv->tree = wlr_scene_xdg_surface_create(parent_tree, popup->base);
+    if (pv->tree == NULL) {
+        free(pv);
+        return;
+    }
+    popup->base->data = pv->tree;
+    pv->commit.notify = popup_commit;
+    pv->reposition.notify = popup_reposition;
+    pv->destroy.notify = popup_destroy;
+    wl_signal_add(&popup->base->surface->events.commit, &pv->commit);
+    wl_signal_add(&popup->events.reposition, &pv->reposition);
+    wl_signal_add(&popup->events.destroy, &pv->destroy);
+    popup_position(pv);
+    wlr_log(WLR_INFO, "new xdg popup");
 }
 
 /* ---------------- xdg-shell ---------------- */
@@ -1640,6 +1723,8 @@ int main(int argc, char **argv) {
     server.new_xdg_toplevel.notify = server_new_xdg_toplevel;
     wl_signal_add(&server.xdg_shell->events.new_toplevel,
                   &server.new_xdg_toplevel);
+    server.new_xdg_popup.notify = server_new_xdg_popup;
+    wl_signal_add(&server.xdg_shell->events.new_popup, &server.new_xdg_popup);
     server.new_layer_surface.notify = server_new_layer_surface;
     wl_signal_add(&server.layer_shell->events.new_surface,
                   &server.new_layer_surface);

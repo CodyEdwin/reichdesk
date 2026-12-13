@@ -91,8 +91,8 @@ shipped session.
 1. ~~Viewer~~ — native Java RFB client shipped; noVNC websocket proxy kept as
    a browser fallback.
 2. **Our compositor** — xdg-shell, layer-shell, screencopy, virtual input,
-   XWayland, window management and panel IPC (taskbar/workspaces) done. Next:
-   xdg-popups, server-side titlebars, text-input, tray/notifications; then flip
+   XWayland, window management, xdg-popups and panel IPC done. Next:
+   server-side titlebars, text-input, tray/notifications, popup grabs; then flip
    the default from sway. File manager: pcmanfm (X11) via XWayland.
 3. ~~Our shell~~ — `reich-shell` panel, `reich-bg`, `reich-launch`.
 4. **Native surface** (long term): Android Surface + EGL backend for GPU

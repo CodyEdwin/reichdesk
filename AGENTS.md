@@ -40,6 +40,8 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.9.0 — xdg-popup support (scene trees, commit/reposition, workarea
+  unconstrain, nested popups); pcmanfm X11 menu verified (New Window).
 - 0.8.0 — reich-comp panel IPC (state snapshots + activate/close/workspace),
   reich-shell taskbar and real workspace buttons with sway fallback; fixed a
   blocking-accept compositor freeze; full-width panel.
@@ -69,8 +71,8 @@ shell/                  reich-shell (layer-shell client) — phase 3
    kept as a fallback.
 2. `reich-comp`: wlroots scene compositor — xdg-shell, layer-shell,
    screencopy, xdg-output, virtual input, XWayland and window management are
-   done; popups, text-input and tray/notifications remain before it becomes the
-   default. File manager: pcmanfm (X11 via XWayland).
+   done; text-input, tray/notifications and popup grabs remain before it becomes
+   the default. File manager: pcmanfm (X11 via XWayland).
 3. ~~`reich-shell`: panel/launcher/workspaces on `wlr-layer-shell`.~~
 4. Native Android surface backend, if feasible without display conflicts.
 
