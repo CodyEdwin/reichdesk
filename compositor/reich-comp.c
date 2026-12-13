@@ -99,6 +99,12 @@ struct server {
     struct wlr_cursor *cursor;
     struct wlr_surface *focused;
     struct wlr_surface *pointer_focus;
+    /* Implicit pointer grab: while a client-visible button is down, motion and
+     * the release must stay on the surface that got the press, even when the
+     * cursor crosses a window. */
+    int pointer_down;
+    double pointer_origin_x;
+    double pointer_origin_y;
     struct wl_list views; /* MRU order, head is most recently focused */
     struct wl_list view_order; /* creation order, used by the panel taskbar */
     struct view *focused_view;
@@ -214,6 +220,7 @@ struct layer_view {
     struct wlr_scene_layer_surface_v1 *scene_layer;
     struct wl_listener commit;
     struct wl_listener map;
+    struct wl_listener unmap;
     struct wl_listener destroy;
     bool configured;
     uint32_t last_desired_w;
@@ -1392,6 +1399,26 @@ static void layer_view_map(struct wl_listener *listener, void *data) {
     wlr_log(WLR_INFO, "mapped layer surface");
 }
 
+/* Hiding a layer-shell window unmaps (but does not destroy) its surface.
+ * Drop keyboard/pointer focus then, otherwise a re-shown EXCLUSIVE card (the
+ * desktop rename box, launcher) never gets a fresh wl_keyboard enter and
+ * silently drops typing. */
+static void layer_view_unmap(struct wl_listener *listener, void *data) {
+    struct layer_view *view = wl_container_of(listener, view, unmap);
+    struct server *server = view->server;
+    if (server->focused == view->layer_surface->surface) {
+        server->focused = NULL;
+        focus_surface(server, NULL);
+        struct view *next = view_top_visible(server);
+        if (next != NULL) {
+            view_focus(next);
+        }
+    }
+    if (server->pointer_focus == view->layer_surface->surface) {
+        server->pointer_focus = NULL;
+    }
+}
+
 static void layer_view_destroy(struct wl_listener *listener, void *data) {
     struct layer_view *view = wl_container_of(listener, view, destroy);
     struct server *server = view->server;
@@ -1408,6 +1435,7 @@ static void layer_view_destroy(struct wl_listener *listener, void *data) {
     }
     wl_list_remove(&view->map.link);
     wl_list_remove(&view->commit.link);
+    wl_list_remove(&view->unmap.link);
     wl_list_remove(&view->destroy.link);
     free(view);
 }
@@ -1464,9 +1492,11 @@ static void server_new_layer_surface(struct wl_listener *listener, void *data) {
         surface->output = server->output;
     }
     view->map.notify = layer_view_map;
+    view->unmap.notify = layer_view_unmap;
     view->destroy.notify = layer_view_destroy;
     view->commit.notify = layer_view_commit;
     wl_signal_add(&surface->surface->events.map, &view->map);
+    wl_signal_add(&surface->surface->events.unmap, &view->unmap);
     wl_signal_add(&surface->surface->events.commit, &view->commit);
     wl_signal_add(&surface->events.destroy, &view->destroy);
 }
@@ -1843,6 +1873,14 @@ static struct wlr_surface *surface_at(struct server *server, double x, double y,
     return scene_surface ? scene_surface->surface : NULL;
 }
 
+/* Surface-local coordinates of the cursor for the focused surface, assuming
+ * no rotation/scale (headless output is 1:1). The origin is refreshed on every
+ * ungrabbed motion so a moving surface stays consistent until a grab starts. */
+static void pointer_local(struct server *server, double *sx, double *sy) {
+    *sx = server->cursor->x - server->pointer_origin_x;
+    *sy = server->cursor->y - server->pointer_origin_y;
+}
+
 /* Recompute pointer focus from the scene under the cursor. Enters/leaves only
  * when the surface changes, which keeps clients from seeing duplicate enter
  * events on every motion. */
@@ -1850,6 +1888,10 @@ static struct wlr_surface *pointer_update_focus(struct server *server,
                                                 double *sx, double *sy) {
     struct wlr_surface *surface =
         surface_at(server, server->cursor->x, server->cursor->y, sx, sy);
+    if (surface != NULL) {
+        server->pointer_origin_x = server->cursor->x - *sx;
+        server->pointer_origin_y = server->cursor->y - *sy;
+    }
     if (surface != server->pointer_focus) {
         server->pointer_focus = surface;
         if (surface != NULL) {
@@ -1937,6 +1979,14 @@ static void pointer_motion(struct server *server, uint32_t time_msec) {
         return;
     }
     double sx = 0, sy = 0;
+    if (server->pointer_down > 0 && server->pointer_focus != NULL) {
+        /* Implicit grab: keep delivering to the pressed surface even when the
+         * cursor is over another window (desktop icon drags, selections). */
+        pointer_local(server, &sx, &sy);
+        wlr_seat_pointer_notify_motion(server->seat, time_msec, sx, sy);
+        wlr_seat_pointer_notify_frame(server->seat);
+        return;
+    }
     struct wlr_surface *surface = pointer_update_focus(server, &sx, &sy);
     if (surface != NULL) {
         wlr_seat_pointer_notify_motion(server->seat, time_msec, sx, sy);
@@ -1976,9 +2026,25 @@ static void cursor_button(struct wl_listener *listener, void *data) {
         return;
     }
 
+    if (event->state == WL_POINTER_BUTTON_STATE_RELEASED &&
+        server->pointer_down > 0 && server->pointer_focus == NULL) {
+        /* The grabbed surface vanished mid-drag; do not deliver its release
+         * to whatever happens to be under the cursor now. */
+        server->pointer_down = 0;
+        wlr_seat_pointer_notify_frame(server->seat);
+        return;
+    }
+
     double sx = 0, sy = 0;
-    struct wlr_surface *surface = pointer_update_focus(server, &sx, &sy);
-    if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
+    struct wlr_surface *surface;
+    bool grabbed = server->pointer_down > 0 && server->pointer_focus != NULL;
+    if (grabbed) {
+        surface = server->pointer_focus;
+        pointer_local(server, &sx, &sy);
+    } else {
+        surface = pointer_update_focus(server, &sx, &sy);
+    }
+    if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && !grabbed) {
         double rx = 0, ry = 0;
         struct wlr_scene_node *node = wlr_scene_node_at(
             &server->scene->tree.node, server->cursor->x, server->cursor->y,
@@ -2062,6 +2128,20 @@ static void cursor_button(struct wl_listener *listener, void *data) {
         wlr_seat_pointer_notify_motion(server->seat, event->time_msec, sx, sy);
         wlr_seat_pointer_notify_button(server->seat, event->time_msec,
                                        event->button, event->state);
+        if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
+            server->pointer_down++;
+        } else if (server->pointer_down > 0) {
+            server->pointer_down--;
+            if (server->pointer_down == 0) {
+                /* The implicit grab ends with this release; refresh hover so
+                 * the surface now under the cursor gets its enter promptly. */
+                double nx = 0, ny = 0;
+                if (pointer_update_focus(server, &nx, &ny) != NULL) {
+                    wlr_seat_pointer_notify_motion(server->seat,
+                                                   event->time_msec, nx, ny);
+                }
+            }
+        }
     }
     wlr_seat_pointer_notify_frame(server->seat);
 }

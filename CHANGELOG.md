@@ -1,5 +1,35 @@
 # Changelog — reichdesk
 
+## 0.20.0 — 2026-12-13
+
+- **Desktop icons rebuilt on a grid model** (`lib/reich_desktop_model.py`):
+  positions persist in `~/.config/reichdesk/desktop-icons.json`, new entries
+  fill column-major, and saves are atomic. Arbitrary entries are capped at 128.
+- **Drag and drop**: drag an icon to another cell; dropping on an occupied cell
+  swaps the two icons. Icons are plain tiles with explicit click/drag
+  controllers (a Gtk.Button swallowed the drag), and empty-space clicks hit a
+  pickable background layer instead of an inert Gtk.Fixed.
+- **Per-icon menu**: Open, Rename…, Move to Trash (Gio trash). The desktop menu
+  gains Arrange by Name. Rename uses a modal layer card with validation (empty,
+  slash, dot/hidden names, existing target), Enter to apply and Escape to
+  cancel; the card is rebuilt per use so focus never goes stale.
+- **Compositor correctness**:
+  - implicit pointer grab: while a client-visible button is down, motion and
+    release stay on the pressed surface even when the cursor crosses a window
+    (previously a desktop icon drag was cancelled by the terminal window). Hover
+    is refreshed after the final release;
+  - layer surfaces clear keyboard/pointer focus on unmap, so a re-shown
+    EXCLUSIVE card gets a fresh keyboard enter and focus returns to the previous
+    window.
+- Verified live: drag/swap persisted across restarts, icon menu actions,
+  rename success and duplicate-name error, trash, directory watcher add/remove,
+  Arrange by Name, double-click opens pcmanfm, and terminal typing after closing
+  a card.
+- Limits: one placement map for all outputs; no rubber-band/multi-select, icon
+  properties or drag-to-folder; hidden (dot) names are not shown or accepted as
+  rename targets; icons live on the BOTTOM layer so normal windows cover them;
+  keys typed before the rename card gains focus are ignored.
+
 ## 0.19.0 — 2026-12-13
 
 - **Tray context menus**: right-click on a StatusNotifier item renders its
