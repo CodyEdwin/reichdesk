@@ -17,6 +17,9 @@ stop() {
     if [ -f "$SWAY_PID" ]; then kill "$(cat "$SWAY_PID")" 2>/dev/null || true; fi
     pkill -x wayvnc 2>/dev/null || true
     pkill -x sway 2>/dev/null || true
+    pkill -x swaybg 2>/dev/null || true
+    pkill -f /usr/local/bin/reich-bg 2>/dev/null || true
+    pkill -f /usr/local/bin/reich-shell 2>/dev/null || true
     rm -f "$VNC_PID" "$SWAY_PID" "$RUNTIME/$SOCKET" "$RUNTIME/$SOCKET.lock" "$RUNTIME/reichdesk.pid" 2>/dev/null || true
     echo "reichdesk: stopped"
 }
@@ -55,6 +58,8 @@ EOF
 
     export WLR_BACKENDS=headless
     export WLR_RENDERER=pixman
+    export WLR_SCENE_DISABLE_DIRECT_SCANOUT=1
+    export WLR_NO_HARDWARE_CURSORS=1
     export WLR_HEADLESS_OUTPUTS=1
     export WLR_LIBINPUT_NO_DEVICES=1
     export LIBSEAT_BACKEND=builtin

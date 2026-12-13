@@ -1,5 +1,14 @@
 # Changelog — reichdesk
 
+## 0.3.0 — 2026-12-13
+
+- **Our own top panel**: `reich-shell` (GTK4 + `gtk4-layer-shell`) with sway
+  workspaces, clock, battery and an Apps (fuzzel) launcher.
+- **Our own background**: `reich-bg` layer-shell gradient, replacing swaybg.
+- Fixed wayvnc capturing a grey frame: disable wlroots direct scan-out
+  (`WLR_SCENE_DISABLE_DIRECT_SCANOUT=1`).
+- Sway keybindings (Super+Return/D/Q/F, workspaces), gaps, borders, cursor.
+
 ## 0.2.0 — 2026-12-13
 
 - Desktop compositor switched to **sway 1.12** (headless, pixman) with

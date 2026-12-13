@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""reich-bg — ReichArch background (GTK4 + wlr-layer-shell, Layer.BACKGROUND)."""
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Gdk, Gtk, Gtk4LayerShell as LayerShell
+
+CSS = """
+window { background-color: #0b0f14; }
+.bg {
+    background-image: linear-gradient(135deg, #0b0f14 0%, #101b28 60%, #0d1620 100%);
+}
+"""
+
+
+class Background(Gtk.Window):
+    def __init__(self, app):
+        super().__init__(application=app)
+        self.set_decorated(False)
+        LayerShell.init_for_window(self)
+        LayerShell.set_namespace(self, "reich-bg")
+        LayerShell.set_layer(self, LayerShell.Layer.BACKGROUND)
+        for edge in (LayerShell.Edge.TOP, LayerShell.Edge.BOTTOM,
+                     LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT):
+            LayerShell.set_anchor(self, edge, True)
+        LayerShell.set_exclusive_zone(self, 0)
+        LayerShell.set_keyboard_mode(self, LayerShell.KeyboardMode.NONE)
+
+        box = Gtk.Box()
+        box.add_css_class("bg")
+        self.set_child(box)
+
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS.encode())
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.reicharch.Background")
+
+    def do_activate(self):
+        self.win = Background(self)
+        self.win.present()
+
+
+if __name__ == "__main__":
+    App().run(None)

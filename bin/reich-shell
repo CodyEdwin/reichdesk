@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""reich-shell — ReichArch's top panel (GTK4 + wlr-layer-shell).
+
+Owns the top bar: workspace buttons (sway IPC), clock, battery, app launcher.
+Run by sway on the desktop session.
+"""
+import glob
+import json
+import os
+import subprocess
+import time
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Gdk, GLib, Gtk, Gtk4LayerShell as LayerShell
+
+CSS = """
+window { background-color: #101720; }
+label { color: #d7dde5; font-family: monospace; font-size: 11px; }
+button {
+    background: transparent; border: none; border-radius: 4px;
+    padding: 0 8px; color: #7b8794;
+    font-family: monospace; font-size: 11px;
+}
+button:hover { background-color: #1b2735; color: #d7dde5; }
+button.focused { background-color: #1793d1; color: #04121c; font-weight: bold; }
+button.apps { color: #d7dde5; border: 1px solid #223040; }
+label.clock { color: #d7dde5; }
+label.batt { color: #43c07a; }
+"""
+
+
+def find_swaysock():
+    if os.environ.get("SWAYSOCK"):
+        return os.environ["SWAYSOCK"]
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    matches = sorted(glob.glob(os.path.join(runtime, "sway-ipc.*.sock")))
+    if matches:
+        os.environ["SWAYSOCK"] = matches[0]
+        return matches[0]
+    return None
+
+
+def swaymsg(*args):
+    try:
+        out = subprocess.check_output(["swaymsg", *args], text=True,
+                                      stderr=subprocess.DEVNULL, timeout=2)
+        return out
+    except Exception:
+        return ""
+
+
+def battery():
+    for d in glob.glob("/sys/class/power_supply/*"):
+        try:
+            if open(d + "/type").read().strip() != "Battery":
+                continue
+            cap = int(open(d + "/capacity").read().strip())
+            state = open(d + "/status").read().strip()
+            return cap, state
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+class Shell(Gtk.Window):
+    def __init__(self, app=None):
+        super().__init__(application=app)
+        find_swaysock()
+        self.set_decorated(False)
+        self.set_resizable(False)
+
+        LayerShell.init_for_window(self)
+        LayerShell.set_namespace(self, "reich-shell")
+        LayerShell.set_layer(self, LayerShell.Layer.TOP)
+        for edge in (LayerShell.Edge.TOP, LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT):
+            LayerShell.set_anchor(self, edge, True)
+        LayerShell.set_exclusive_zone(self, 30)
+        LayerShell.set_keyboard_mode(self, LayerShell.KeyboardMode.NONE)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        box.set_margin_start(6)
+        box.set_margin_end(6)
+        box.set_size_request(-1, 30)
+        self.set_child(box)
+
+        brand = Gtk.Label(label="ReichArch")
+        brand.set_margin_end(8)
+        box.append(brand)
+
+        self.wsbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        box.append(self.wsbox)
+
+        spacer = Gtk.Box()
+        spacer.set_hexpand(True)
+        box.append(spacer)
+
+        self.clock = Gtk.Label()
+        self.clock.add_css_class("clock")
+        box.append(self.clock)
+
+        self.batt = Gtk.Label()
+        self.batt.add_css_class("batt")
+        self.batt.set_margin_start(10)
+        box.append(self.batt)
+
+        apps = Gtk.Button(label="Apps")
+        apps.add_css_class("apps")
+        apps.set_margin_start(10)
+        apps.connect("clicked", lambda *_: subprocess.Popen(["fuzzel"]))
+        box.append(apps)
+
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS.encode())
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        self.last_ws = None
+        self.refresh_ws()
+        self.refresh_clock()
+        self.refresh_battery()
+        GLib.timeout_add_seconds(1, self.refresh_ws)
+        GLib.timeout_add_seconds(1, self.refresh_clock)
+        GLib.timeout_add_seconds(10, self.refresh_battery)
+        self.present()
+
+    def refresh_ws(self):
+        try:
+            data = json.loads(swaymsg("-t", "get_workspaces", "-r") or "[]")
+        except Exception:
+            data = []
+        sig = [(w.get("name"), bool(w.get("focused"))) for w in data]
+        if sig == self.last_ws:
+            return True
+        self.last_ws = sig
+        child = self.wsbox.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            self.wsbox.remove(child)
+            child = nxt
+        for name, focused in sig:
+            b = Gtk.Button(label=name)
+            if focused:
+                b.add_css_class("focused")
+            b.connect("clicked", lambda _b, n=name: swaymsg("workspace", n))
+            self.wsbox.append(b)
+        return True
+
+    def refresh_clock(self):
+        self.clock.set_label(time.strftime("%H:%M"))
+        return True
+
+    def refresh_battery(self):
+        b = battery()
+        if b:
+            cap, state = b
+            self.batt.set_label(("+" if state == "Charging" else "") + "BAT %d%%" % cap)
+        return True
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.reicharch.Shell")
+
+    def do_activate(self):
+        self.shell = Shell(self)
+        self.shell.present()
+
+
+def main():
+    App().run(None)
+
+
+if __name__ == "__main__":
+    main()

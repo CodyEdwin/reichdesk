@@ -31,6 +31,8 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.3.0 — our GTK4 layer-shell panel (`reich-shell`) and background
+  (`reich-bg`); direct scan-out disabled for wayvnc.
 - 0.2.0 — switched to headless sway + wayvnc (None auth, Raw), native Java
   RFB viewer in the app (`DesktopActivity`), verified live desktop.
 - 0.1.0 — Weston VNC backend verified headless on `127.0.0.1:5900`; project

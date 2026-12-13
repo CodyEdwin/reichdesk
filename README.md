@@ -26,6 +26,10 @@ native Android-surface backend later.
 - **sway 1.12** runs headless (`WLR_BACKENDS=headless`, pixman) at 1280x800
   with `foot`, and **wayvnc 0.10** serves it on `127.0.0.1:5900`
   (security type None, Raw encoding — no TLS/password on localhost).
+- **Our own shell**: `reich-shell` (GTK4 + layer-shell) — workspaces,
+  clock, battery, Apps launcher — and `reich-bg` (gradient background).
+- wayvnc needs direct scan-out disabled for correct captures:
+  `WLR_SCENE_DISABLE_DIRECT_SCANOUT=1` (set by `reichdesk`).
 - The ReichArch Android app has a native **Java RFB viewer**
   (`DesktopActivity` + `SurfaceView`); tapping 🖥 opens the live desktop.
 - Verified: RFB frame (sway + foot) and the SurfaceView posting frames at
