@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""reichdesk-ws — serve noVNC and proxy WebSocket -> VNC (stdlib only).
+
+  reichdesk-ws start|stop|status
+
+Listens on 127.0.0.1:6080, serves /usr/share/novnc, and exposes
+/websockify as a binary WebSocket that forwards to 127.0.0.1:5900.
+"""
+import base64
+import hashlib
+import os
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote, urlparse
+
+ROOT = os.environ.get("REICHDESK_ROOT", "/usr/share/novnc")
+LISTEN = os.environ.get("REICHDESK_LISTEN", "127.0.0.1")
+PORT = int(os.environ.get("REICHDESK_PORT", "6080"))
+VNC_HOST = os.environ.get("REICHDESK_VNC_HOST", "127.0.0.1")
+VNC_PORT = int(os.environ.get("REICHDESK_VNC_PORT", "5900"))
+PIDFILE = os.environ.get("REICHDESK_WS_PID", "/tmp/reichdesk-ws.pid")
+LOG = os.environ.get("REICHDESK_WS_LOG", "/tmp/reichdesk-ws.log")
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+    ".ico": "image/x-icon",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+    ".ttf": "font/ttf",
+    ".map": "application/json",
+}
+
+
+def log(msg):
+    try:
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg))
+    except OSError:
+        pass
+
+
+def recv_exact(sock, n):
+    out = b""
+    while len(out) < n:
+        chunk = sock.recv(n - len(out))
+        if not chunk:
+            raise EOFError
+        out += chunk
+    return out
+
+
+def ws_frame(payload, opcode=0x2):
+    n = len(payload)
+    head = bytearray([0x80 | opcode])
+    if n < 126:
+        head.append(n)
+    elif n < 65536:
+        head.append(126)
+        head += struct.pack("!H", n)
+    else:
+        head.append(127)
+        head += struct.pack("!Q", n)
+    return bytes(head) + payload
+
+
+def ws_read(sock):
+    b1, b2 = recv_exact(sock, 2)
+    opcode = b1 & 0x0F
+    masked = b2 & 0x80
+    length = b2 & 0x7F
+    if length == 126:
+        length = struct.unpack("!H", recv_exact(sock, 2))[0]
+    elif length == 127:
+        length = struct.unpack("!Q", recv_exact(sock, 8))[0]
+    mask = recv_exact(sock, 4) if masked else None
+    data = recv_exact(sock, length) if length else b""
+    if mask:
+        data = bytes(c ^ mask[i % 4] for i, c in enumerate(data))
+    return opcode, data
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        log("%s %s" % (self.address_string(), fmt % args))
+
+    def do_GET(self):
+        if self.headers.get("Upgrade", "").lower() == "websocket":
+            return self.do_websocket()
+        path = unquote(urlparse(self.path).path)
+        if path in ("/", ""):
+            path = "/vnc.html"
+        full = os.path.realpath(os.path.join(ROOT, path.lstrip("/")))
+        if not full.startswith(os.path.realpath(ROOT)) or not os.path.isfile(full):
+            self.send_error(404, "not found")
+            return
+        with open(full, "rb") as f:
+            body = f.read()
+        ext = os.path.splitext(full)[1].lower()
+        self.send_response(200)
+        self.send_header("Content-Type", MIME.get(ext, "application/octet-stream"))
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_websocket(self):
+        key = self.headers.get("Sec-WebSocket-Key")
+        if not key:
+            self.send_error(400, "missing websocket key")
+            return
+        accept = base64.b64encode(
+            hashlib.sha1((key + WS_GUID).encode()).digest()).decode()
+        self.send_response(101, "Switching Protocols")
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", accept)
+        proto = self.headers.get("Sec-WebSocket-Protocol")
+        if proto:
+            self.send_header("Sec-WebSocket-Protocol", proto.split(",")[0].strip())
+        self.end_headers()
+        self.wfile.flush()
+
+        try:
+            vnc = socket.create_connection((VNC_HOST, VNC_PORT), timeout=10)
+        except OSError as exc:
+            log("vnc connect failed: %s" % exc)
+            try:
+                self.connection.sendall(ws_frame(str(exc).encode(), 0x8))
+            except OSError:
+                pass
+            return
+        vnc.settimeout(None)
+        sock = self.connection
+        stop = threading.Event()
+
+        def client_to_vnc():
+            try:
+                while not stop.is_set():
+                    opcode, data = ws_read(sock)
+                    if opcode == 0x8:  # close
+                        break
+                    if opcode == 0x9:  # ping
+                        sock.sendall(ws_frame(data, 0xA))
+                        continue
+                    if opcode in (0x1, 0x2, 0x0) and data:
+                        vnc.sendall(data)
+            except (EOFError, OSError):
+                pass
+            finally:
+                stop.set()
+                try:
+                    vnc.shutdown(socket.SHUT_WR)
+                except OSError:
+                    pass
+
+        def vnc_to_client():
+            try:
+                while not stop.is_set():
+                    data = vnc.recv(65536)
+                    if not data:
+                        break
+                    sock.sendall(ws_frame(data, 0x2))
+            except OSError:
+                pass
+            finally:
+                stop.set()
+                try:
+                    vnc.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+        t1 = threading.Thread(target=client_to_vnc, daemon=True)
+        t2 = threading.Thread(target=vnc_to_client, daemon=True)
+        t1.start(); t2.start()
+        t1.join(); t2.join()
+        try:
+            vnc.close()
+        except OSError:
+            pass
+        self.close_connection = True
+
+
+def serve():
+    httpd = ThreadingHTTPServer((LISTEN, PORT), Handler)
+    httpd.daemon_threads = True
+    log("serving %s on http://%s:%d (vnc %s:%d)" %
+        (ROOT, LISTEN, PORT, VNC_HOST, VNC_PORT))
+    httpd.serve_forever()
+
+
+def running():
+    try:
+        pid = int(open(PIDFILE).read().strip())
+    except (OSError, ValueError):
+        return 0
+    try:
+        os.kill(pid, 0)
+        return pid
+    except OSError:
+        return 0
+
+
+def start():
+    pid = running()
+    if pid:
+        print("reichdesk-ws: already running (pid %d)" % pid)
+        return 0
+    if not os.path.isdir(ROOT):
+        print("reichdesk-ws: noVNC not found at %s" % ROOT, file=sys.stderr)
+        return 1
+    logf = open(LOG, "ab")
+    p = subprocess.Popen([sys.executable, os.path.realpath(__file__), "serve"],
+                         stdout=logf, stderr=logf, start_new_session=True,
+                         close_fds=True)
+    with open(PIDFILE, "w") as f:
+        f.write(str(p.pid))
+    time.sleep(0.4)
+    if p.poll() is None:
+        print("reichdesk-ws: http://%s:%d (pid %d)" % (LISTEN, PORT, p.pid))
+        return 0
+    print("reichdesk-ws: failed to start (see %s)" % LOG, file=sys.stderr)
+    return 1
+
+
+def stop():
+    pid = running()
+    if pid:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    try:
+        os.unlink(PIDFILE)
+    except OSError:
+        pass
+    print("reichdesk-ws: stopped")
+    return 0
+
+
+def status():
+    pid = running()
+    if pid:
+        print("reichdesk-ws: running (pid %d, http://%s:%d)" % (pid, LISTEN, PORT))
+        s = socket.socket()
+        s.settimeout(1)
+        try:
+            s.connect((LISTEN, PORT))
+            print("  http: listening")
+        except OSError:
+            print("  http: not listening")
+        finally:
+            s.close()
+    else:
+        print("reichdesk-ws: stopped")
+    return 0
+
+
+def main(argv):
+    cmd = argv[0] if argv else "status"
+    if cmd == "serve":
+        serve()
+        return 0
+    if cmd == "start":
+        return start()
+    if cmd == "stop":
+        return stop()
+    if cmd == "restart":
+        stop(); return start()
+    if cmd == "status":
+        return status()
+    print("usage: reichdesk-ws start|stop|restart|status", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -24,8 +24,12 @@ start() {
         >"$LOG" 2>&1 &
     echo $! > "$PIDFILE"
     sleep 2
+    if command -v reichdesk-ws >/dev/null 2>&1; then
+        reichdesk-ws start >/dev/null 2>&1 || true
+    fi
     if kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
         echo "reichdesk: weston on 127.0.0.1:$PORT (pid $(cat "$PIDFILE"))"
+        echo "reichdesk: viewer http://127.0.0.1:6080/vnc.html"
     else
         echo "reichdesk: failed to start (see $LOG)" >&2
         return 1
@@ -37,6 +41,9 @@ stop() {
         kill "$(cat "$PIDFILE")" 2>/dev/null || true
     fi
     pkill -f "weston.*-B vnc" 2>/dev/null || true
+    if command -v reichdesk-ws >/dev/null 2>&1; then
+        reichdesk-ws stop >/dev/null 2>&1 || true
+    fi
     rm -f "$PIDFILE"
     echo "reichdesk: stopped"
 }
@@ -45,6 +52,9 @@ status() {
     if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
         echo "reichdesk: running (pid $(cat "$PIDFILE"), 127.0.0.1:$PORT)"
         ss -ltn 2>/dev/null | grep -q ":$PORT " && echo "  vnc: listening"
+        if command -v reichdesk-ws >/dev/null 2>&1; then
+            reichdesk-ws status | sed 's/^/  /'
+        fi
     else
         echo "reichdesk: stopped"
     fi
