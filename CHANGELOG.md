@@ -1,5 +1,22 @@
 # Changelog — reichdesk
 
+## 0.6.0 — 2026-12-13
+
+- **XWayland in `reich-comp`**: X11 clients now work (installed
+  `xorg-xwayland`). New X11 surfaces are associated/dissociated safely,
+  mapped, centred, configured, activated for keyboard focus, and destroyed
+  with their scene nodes. Override-redirect windows keep their requested
+  geometry. Verified with **pcmanfm**.
+- **Click-to-focus and raise** for every window (X11 and Wayland): clicking
+  a window raises its toplevel tree and gives it keyboard focus; X11 surfaces
+  also get the X focus.
+- **Session `DISPLAY`**: the compositor publishes
+  `$XDG_RUNTIME_DIR/reich-comp.display`; `reichdesk` exports it before
+  starting the panel/launcher, so X11 apps launched from Apps inherit it.
+- Limits: still no interactive move/resize, maximize, alt-tab, taskbar,
+  workspace switching or XWayland desktop-icons mode; stacking is a single
+  tree with click-to-raise.
+
 ## 0.5.0 — 2026-12-13
 
 - **`reich-comp` input**: virtual keyboard/pointer from wayvnc now drive the

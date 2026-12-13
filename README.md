@@ -31,8 +31,9 @@ native Android-surface backend later.
 - **Our own launcher**: `reich-launch` (GTK4 layer-shell overlay) scans
   `.desktop` files, filters, Enter launches, Esc closes. `Super+D` / Apps.
 - **Our own compositor**: `reich-comp` (wlroots 0.20 scene graph) implements
-  xdg-shell toplevels, layer-shell, screencopy, xdg-output, and virtual
-  pointer/keyboard input from wayvnc. `REICHDESK_COMPOSITOR=reich-comp`
+  xdg-shell toplevels, layer-shell, screencopy, xdg-output, virtual
+  pointer/keyboard input from wayvnc, and **XWayland** (verified with
+  pcmanfm). Clicking a window raises and focuses it. `REICHDESK_COMPOSITOR=reich-comp`
   selects it as an opt-in preview; sway remains the default until window
   management and popups land.
 - wayvnc needs direct scan-out disabled for correct captures:
@@ -74,9 +75,10 @@ shipped session.
 
 1. ~~Viewer~~ — native Java RFB client shipped; noVNC websocket proxy kept as
    a browser fallback.
-2. **Our compositor** — xdg-shell, layer-shell, screencopy, virtual input
-   done. Next: window management (raise/focus stacking, move, close),
-   xdg-popups, text-input for IME, then flip the default from sway.
+2. **Our compositor** — xdg-shell, layer-shell, screencopy, virtual input and
+   XWayland done. Next: interactive move/resize, maximize/minimize, alt-tab,
+   workspaces, panel taskbar, xdg-popups, text-input; then flip the default
+   from sway. File manager: pcmanfm (X11) via XWayland.
 3. ~~Our shell~~ — `reich-shell` panel, `reich-bg`, `reich-launch`.
 4. **Native surface** (long term): Android Surface + EGL backend for GPU
    latency, if we can integrate without disturbing SurfaceFlinger.

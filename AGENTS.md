@@ -40,6 +40,10 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.6.0 — XWayland support in `reich-comp` (X11 map/configure/activate, X11
+  scene nodes and focus), click-to-focus/raise for all windows, and `DISPLAY`
+  export for the session. Verified with pcmanfm; xorg-xwayland/pcmanfm added
+  to the rootfs.
 - 0.5.0 — `reich-comp` takes virtual pointer/keyboard input from wayvnc
   (focused-client routing, clean keyboard detach), fixed damage-driven frames,
   and gains `REICHDESK_COMPOSITOR=reich-comp` as an opt-in session. Added
@@ -57,8 +61,9 @@ shell/                  reich-shell (layer-shell client) — phase 3
 1. ~~In-app viewer~~ — native Java RFB client shipped; noVNC websocket proxy
    kept as a fallback.
 2. `reich-comp`: wlroots scene compositor — xdg-shell, layer-shell,
-   screencopy, xdg-output and virtual input are done; window management,
-   popups and text-input remain before it becomes the default.
+   screencopy, xdg-output, virtual input and XWayland are done; interactive
+   window management, popups and text-input remain before it becomes the
+   default. File manager: pcmanfm (X11 via XWayland).
 3. ~~`reich-shell`: panel/launcher/workspaces on `wlr-layer-shell`.~~
 4. Native Android surface backend, if feasible without display conflicts.
 

@@ -2,8 +2,8 @@
  * reich-comp — the ReichArch Wayland compositor.
  *
  * Milestone 1: headless wlroots scene compositor with xdg-shell, layer-shell,
- * screencopy (wayvnc), xdg-output, and virtual pointer/keyboard input. Wayvnc
- * supplies the input devices when its client enables them.
+ * screencopy (wayvnc), xdg-output, XWayland, and virtual pointer/keyboard
+ * input. Wayvnc supplies the input devices when its client enables them.
  *
  * Deliberate design:
  *  - scene graph owns rendering; we never hand-roll matrices
@@ -40,6 +40,7 @@
 #include <wlr/types/wlr_virtual_pointer_v1.h>
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/xwayland.h>
 #include <wlr/util/log.h>
 
 #define OUTPUT_W 1280
@@ -64,6 +65,8 @@ struct server {
     struct wlr_output_layout *output_layout;
     struct wlr_xdg_shell *xdg_shell;
     struct wlr_layer_shell_v1 *layer_shell;
+    struct wlr_compositor *compositor;
+    struct wlr_xwayland *xwayland;
     struct wlr_seat *seat;
     struct wlr_keyboard *keyboard;
     bool keyboard_listening;
@@ -83,6 +86,8 @@ struct server {
     struct wl_listener new_output;
     struct wl_listener new_xdg_toplevel;
     struct wl_listener new_layer_surface;
+    struct wl_listener new_xwayland_surface;
+    struct wl_listener xwayland_ready;
     struct wl_listener new_virtual_keyboard;
     struct wl_listener virtual_keyboard_destroy;
     struct wl_listener new_virtual_pointer;
@@ -118,6 +123,23 @@ struct layer_view {
     struct wl_event_source *configure_idle;
     struct wl_listener map;
     struct wl_listener destroy;
+};
+
+/* An XWayland toplevel. The wlr_surface only exists between associate and
+ * dissociate, so the scene surface and input listeners are tied to that
+ * window. */
+struct x11_view {
+    struct server *server;
+    struct wlr_xwayland_surface *xsurface;
+    struct wlr_scene_tree *tree;
+    struct wlr_scene_surface *scene_surface;
+    struct wl_listener associate;
+    struct wl_listener dissociate;
+    struct wl_listener map;
+    struct wl_listener unmap;
+    struct wl_listener destroy;
+    struct wl_listener request_configure;
+    struct wl_listener request_activate;
 };
 
 static void focus_surface(struct server *server, struct wlr_surface *surface);
@@ -349,15 +371,208 @@ static void server_new_layer_surface(struct wl_listener *listener, void *data) {
         server->event_loop, layer_configure_idle, view);
 }
 
+static void x11_view_map(struct wl_listener *listener, void *data) {
+    struct x11_view *view = wl_container_of(listener, view, map);
+    struct wlr_xwayland_surface *xs = view->xsurface;
+    struct server *server = view->server;
+
+    int w = xs->width > 0 ? xs->width : WINDOW_W;
+    int h = xs->height > 0 ? xs->height : WINDOW_H;
+    int x, y;
+    if (xs->override_redirect) {
+        x = xs->x;
+        y = xs->y;
+    } else {
+        struct wlr_box box;
+        wlr_output_layout_get_box(server->output_layout, NULL, &box);
+        if (w > box.width) w = box.width;
+        if (h > box.height) h = box.height;
+        x = box.x + (box.width - w) / 2;
+        y = box.y + (box.height - h) / 2;
+        wlr_xwayland_surface_configure(xs, x, y, w, h);
+    }
+    wlr_scene_node_set_position(&view->tree->node, x, y);
+    if (!xs->override_redirect) {
+        focus_surface(server, xs->surface);
+    }
+    wlr_log(WLR_INFO, "mapped x11 view class=%s at %d,%d %dx%d",
+            xs->class ? xs->class : "?", x, y, w, h);
+}
+
+static void x11_view_unmap(struct wl_listener *listener, void *data) {
+    struct x11_view *view = wl_container_of(listener, view, unmap);
+    struct server *server = view->server;
+    if (server->focused == view->xsurface->surface) {
+        server->focused = NULL;
+        wlr_seat_keyboard_notify_clear_focus(server->seat);
+    }
+    if (server->pointer_focus == view->xsurface->surface) {
+        server->pointer_focus = NULL;
+    }
+}
+
+static void x11_view_associate(struct wl_listener *listener, void *data) {
+    struct x11_view *view = wl_container_of(listener, view, associate);
+    struct wlr_xwayland_surface *xs = view->xsurface;
+    if (xs->surface == NULL) {
+        return;
+    }
+    view->scene_surface = wlr_scene_surface_create(view->tree, xs->surface);
+    if (view->scene_surface == NULL) {
+        return;
+    }
+    view->map.notify = x11_view_map;
+    view->unmap.notify = x11_view_unmap;
+    wl_signal_add(&xs->surface->events.map, &view->map);
+    wl_signal_add(&xs->surface->events.unmap, &view->unmap);
+}
+
+static void x11_view_dissociate(struct wl_listener *listener, void *data) {
+    struct x11_view *view = wl_container_of(listener, view, dissociate);
+    wl_list_remove(&view->map.link);
+    wl_list_remove(&view->unmap.link);
+    view->map.link.prev = NULL;
+    view->unmap.link.prev = NULL;
+    view->scene_surface = NULL;
+}
+
+static void x11_view_request_configure(struct wl_listener *listener,
+                                       void *data) {
+    struct x11_view *view = wl_container_of(listener, view, request_configure);
+    struct wlr_xwayland_surface_configure_event *event = data;
+    struct wlr_xwayland_surface *xs = view->xsurface;
+    if (xs->override_redirect) {
+        wlr_xwayland_surface_configure(xs, event->x, event->y, event->width,
+                                       event->height);
+        wlr_scene_node_set_position(&view->tree->node, event->x, event->y);
+    } else {
+        /* Managed windows keep the compositor's geometry. */
+        wlr_xwayland_surface_configure(xs, xs->x, xs->y, xs->width, xs->height);
+    }
+}
+
+static void x11_view_request_activate(struct wl_listener *listener,
+                                      void *data) {
+    struct x11_view *view = wl_container_of(listener, view, request_activate);
+    if (view->xsurface->surface != NULL) {
+        focus_surface(view->server, view->xsurface->surface);
+        wlr_scene_node_raise_to_top(&view->tree->node);
+    }
+}
+
+static void x11_view_destroy(struct wl_listener *listener, void *data) {
+    struct x11_view *view = wl_container_of(listener, view, destroy);
+    struct server *server = view->server;
+    if (view->xsurface->surface != NULL) {
+        if (server->focused == view->xsurface->surface) {
+            server->focused = NULL;
+            wlr_seat_keyboard_notify_clear_focus(server->seat);
+        }
+        if (server->pointer_focus == view->xsurface->surface) {
+            server->pointer_focus = NULL;
+        }
+    }
+    if (view->map.link.prev != NULL) {
+        wl_list_remove(&view->map.link);
+    }
+    if (view->unmap.link.prev != NULL) {
+        wl_list_remove(&view->unmap.link);
+    }
+    wl_list_remove(&view->associate.link);
+    wl_list_remove(&view->dissociate.link);
+    wl_list_remove(&view->request_configure.link);
+    wl_list_remove(&view->request_activate.link);
+    wl_list_remove(&view->destroy.link);
+    wlr_scene_node_destroy(&view->tree->node);
+    free(view);
+}
+
+static void server_new_xwayland_surface(struct wl_listener *listener,
+                                        void *data) {
+    struct server *server =
+        wl_container_of(listener, server, new_xwayland_surface);
+    struct wlr_xwayland_surface *xs = data;
+
+    struct x11_view *view = calloc(1, sizeof(*view));
+    if (view == NULL) {
+        return;
+    }
+    view->server = server;
+    view->xsurface = xs;
+    view->tree = wlr_scene_tree_create(server->xdg_tree);
+    if (view->tree == NULL) {
+        free(view);
+        return;
+    }
+    view->associate.notify = x11_view_associate;
+    view->dissociate.notify = x11_view_dissociate;
+    view->destroy.notify = x11_view_destroy;
+    view->request_configure.notify = x11_view_request_configure;
+    view->request_activate.notify = x11_view_request_activate;
+    wl_signal_add(&xs->events.associate, &view->associate);
+    wl_signal_add(&xs->events.dissociate, &view->dissociate);
+    wl_signal_add(&xs->events.destroy, &view->destroy);
+    wl_signal_add(&xs->events.request_configure, &view->request_configure);
+    wl_signal_add(&xs->events.request_activate, &view->request_activate);
+    wlr_log(WLR_INFO, "new x11 surface class=%s override=%d",
+            xs->class ? xs->class : "?", xs->override_redirect);
+}
+
+static void xwayland_ready(struct wl_listener *listener, void *data) {
+    struct server *server = wl_container_of(listener, server, xwayland_ready);
+    const char *name = server->xwayland->display_name;
+    if (name == NULL) {
+        return;
+    }
+    setenv("DISPLAY", name, 1);
+    const char *runtime = getenv("XDG_RUNTIME_DIR");
+    if (runtime != NULL) {
+        char path[256];
+        snprintf(path, sizeof(path), "%s/reich-comp.display", runtime);
+        FILE *f = fopen(path, "w");
+        if (f != NULL) {
+            fprintf(f, "%s\n", name);
+            fclose(f);
+        }
+    }
+    wlr_log(WLR_INFO, "xwayland ready on DISPLAY=%s", name);
+}
+
 static void focus_surface(struct server *server, struct wlr_surface *surface) {
     if (server->focused == surface) {
         return;
     }
+    struct wlr_xwayland_surface *old_x11 =
+        server->focused != NULL
+            ? wlr_xwayland_surface_try_from_wlr_surface(server->focused)
+            : NULL;
+    struct wlr_xwayland_surface *new_x11 =
+        surface != NULL ? wlr_xwayland_surface_try_from_wlr_surface(surface)
+                        : NULL;
+    if (old_x11 != NULL && old_x11 != new_x11) {
+        wlr_xwayland_surface_activate(old_x11, false);
+    }
     server->focused = surface;
     if (surface != NULL) {
         wlr_seat_keyboard_notify_enter(server->seat, surface, NULL, 0, NULL);
+        if (new_x11 != NULL) {
+            wlr_xwayland_surface_activate(new_x11, true);
+        }
     } else {
         wlr_seat_keyboard_notify_clear_focus(server->seat);
+    }
+}
+
+/* Walk from the hit buffer to the toplevel tree that lives directly under
+ * xdg_tree, so clicking any child (popup, X11 window, buffer) raises the
+ * whole window. */
+static void raise_toplevel_at(struct server *server, struct wlr_scene_node *node) {
+    while (node != NULL && node->parent != NULL &&
+           node->parent != server->xdg_tree) {
+        node = &node->parent->node;
+    }
+    if (node != NULL && node->parent == server->xdg_tree) {
+        wlr_scene_node_raise_to_top(node);
     }
 }
 
@@ -426,6 +641,14 @@ static void cursor_button(struct wl_listener *listener, void *data) {
     struct wlr_pointer_button_event *event = data;
     double sx = 0, sy = 0;
     struct wlr_surface *surface = pointer_update_focus(server, &sx, &sy);
+    if (surface != NULL && event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
+        double rx = 0, ry = 0;
+        struct wlr_scene_node *node = wlr_scene_node_at(
+            &server->scene->tree.node, server->cursor->x, server->cursor->y,
+            &rx, &ry);
+        raise_toplevel_at(server, node);
+        focus_surface(server, surface);
+    }
     if (surface != NULL) {
         wlr_seat_pointer_notify_motion(server->seat, event->time_msec, sx, sy);
         wlr_seat_pointer_notify_button(server->seat, event->time_msec,
@@ -556,7 +779,8 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    wlr_compositor_create(server.display, 6, server.renderer);
+    server.compositor = wlr_compositor_create(server.display, 6,
+                                              server.renderer);
     wlr_subcompositor_create(server.display);
     wlr_shm_create_with_renderer(server.display, 1, server.renderer);
     wlr_data_device_manager_create(server.display);
@@ -580,6 +804,19 @@ int main(int argc, char **argv) {
         WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
     server.cursor = wlr_cursor_create();
     wlr_cursor_attach_output_layout(server.cursor, server.output_layout);
+
+    server.xwayland = wlr_xwayland_create(server.display, server.compositor,
+                                          false);
+    if (server.xwayland == NULL) {
+        wlr_log(WLR_ERROR, "xwayland creation failed");
+    } else {
+        wlr_xwayland_set_seat(server.xwayland, server.seat);
+        server.new_xwayland_surface.notify = server_new_xwayland_surface;
+        wl_signal_add(&server.xwayland->events.new_surface,
+                      &server.new_xwayland_surface);
+        server.xwayland_ready.notify = xwayland_ready;
+        wl_signal_add(&server.xwayland->events.ready, &server.xwayland_ready);
+    }
     wlr_screencopy_manager_v1_create(server.display);
     wlr_xdg_output_manager_v1_create(server.display, server.output_layout);
 

@@ -35,7 +35,7 @@ stop() {
     pkill -f /usr/local/bin/reich-launch 2>/dev/null || true
     pkill -f /usr/local/bin/reich-shell 2>/dev/null || true
     rm -f "$VNC_PID" "$COMP_PID" "$RUNTIME/reichdesk-sway.pid" \
-        "$RUNTIME/$SOCKET" "$RUNTIME/$SOCKET.lock" \
+        "$RUNTIME/reich-comp.display" "$RUNTIME/$SOCKET" "$RUNTIME/$SOCKET.lock" \
         "$RUNTIME/reichdesk.pid" 2>/dev/null || true
     echo "reichdesk: stopped"
 }
@@ -100,6 +100,18 @@ start_reich_comp() {
         return 1
     fi
     export WAYLAND_DISPLAY="$SOCKET"
+    # XWayland starts with the compositor and publishes its display name; X11
+    # apps (pcmanfm, ...) need DISPLAY in their environment.
+    i=0
+    while [ "$i" -lt 50 ]; do
+        [ -f "$RUNTIME/reich-comp.display" ] && break
+        sleep 0.1
+        i=$((i + 1))
+    done
+    if [ -f "$RUNTIME/reich-comp.display" ]; then
+        DISPLAY=$(cat "$RUNTIME/reich-comp.display")
+        export DISPLAY
+    fi
     env LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so GDK_BACKEND=wayland \
         reich-bg >/tmp/reich-bg.log 2>&1 &
     env LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so GDK_BACKEND=wayland \
