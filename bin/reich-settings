@@ -204,6 +204,7 @@ class Settings(Gtk.ApplicationWindow):
         for pattern, sig in (
                 ("/usr/local/bin/[r]eich-shell", "HUP"),
                 ("/usr/local/bin/[r]eich-bg", "HUP"),
+                ("/usr/local/bin/[r]eich-desktop", "HUP"),
                 ("/usr/local/bin/[r]eich-comp", "USR1")):
             try:
                 subprocess.run(["pkill", "-%s" % sig, "-f", pattern],

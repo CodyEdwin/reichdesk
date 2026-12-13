@@ -1,5 +1,18 @@
 # Changelog — reichdesk
 
+## 0.16.0 — 2026-12-13
+
+- **Desktop icon layer** (`bin/reich-desktop`): transparent wlr-layer-shell
+  surface on Layer.BOTTOM, above `reich-bg` and below normal windows. Shows
+  `~/Desktop` entries with themed icons and labels; single click selects,
+  double-click opens (directories via pcmanfm, files via the default handler).
+  Watches the directory, reloads on SIGHUP with the shared font/color config.
+- Session starts `reich-desktop` alongside the panel/background/terminal;
+  settings reload signals include it.
+- Verified: icon renders over the gradient, double-click opens pcmanfm, window
+  remains below normal windows.
+- Limits: no desktop right-click menu, drag/rename, or grid persistence yet.
+
 ## 0.15.0 — 2026-12-13
 
 - **Alt+Tab switcher overlay**, rendered by the compositor itself

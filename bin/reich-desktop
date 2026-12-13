@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""reich-desktop — transparent desktop icon layer.
+
+Runs on wlr-layer-shell Layer.BOTTOM (above reich-bg, below normal windows), so
+the configured wallpaper stays visible. Shows ~/Desktop entries; double-click
+opens them with the default handler (directories via pcmanfm).
+"""
+import os
+import signal
+import time
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/local/lib/reichdesk")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "lib"))
+import reich_ui
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Gdk, Gio, GLib, Gtk, Gtk4LayerShell as LayerShell, Pango
+
+try:
+    gi.require_version("GLibUnix", "2.0")
+    from gi.repository import GLibUnix
+except (ValueError, ImportError):
+    GLibUnix = None
+
+
+def css(cfg):
+    return """
+window { background: transparent; }
+label { color: %(fg)s; font-family: %(font)s; font-size: %(size)dpx; }
+button.icon {
+    background: transparent; border: none; border-radius: 8px;
+    padding: 6px;
+}
+button.icon:hover { background-color: rgba(23, 147, 209, 0.22); }
+button.icon.selected { background-color: rgba(23, 147, 209, 0.38); }
+""" % {"fg": cfg["panel_fg"], "font": reich_ui.font_css(cfg),
+       "size": max(9, int(cfg["font_size"]) - 2)}
+
+
+class Desktop(Gtk.Window):
+    def __init__(self, app):
+        super().__init__(application=app)
+        self.ui = reich_ui.load()
+        self.set_decorated(False)
+        LayerShell.init_for_window(self)
+        LayerShell.set_namespace(self, "reich-desktop")
+        LayerShell.set_layer(self, LayerShell.Layer.BOTTOM)
+        for edge in (LayerShell.Edge.TOP, LayerShell.Edge.BOTTOM,
+                     LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT):
+            LayerShell.set_anchor(self, edge, True)
+        LayerShell.set_exclusive_zone(self, 0)
+        LayerShell.set_keyboard_mode(self, LayerShell.KeyboardMode.NONE)
+
+        self.provider = Gtk.CssProvider()
+        self.provider.load_from_data(css(self.ui).encode())
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), self.provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        self.flow = Gtk.FlowBox()
+        self.flow.set_orientation(Gtk.Orientation.HORIZONTAL)
+        self.flow.set_max_children_per_line(8)
+        self.flow.set_min_children_per_line(1)
+        self.flow.set_row_spacing(6)
+        self.flow.set_column_spacing(6)
+        self.flow.set_margin_top(24)
+        self.flow.set_margin_start(24)
+        self.flow.set_valign(Gtk.Align.START)
+        self.flow.set_halign(Gtk.Align.START)
+        self.flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.set_child(self.flow)
+
+        self.monitor = None
+        self.last_click = (None, 0.0)
+        self.reload()
+        self.watch_desktop()
+        if GLibUnix is not None:
+            GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, signal.SIGHUP,
+                                self.reload_ui)
+        else:
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGHUP,
+                                 self.reload_ui)
+        self.present()
+
+    def desktop_dir(self):
+        return os.path.join(os.path.expanduser("~"), "Desktop")
+
+    def clear(self):
+        child = self.flow.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            self.flow.remove(child)
+            child = nxt
+
+    def reload(self):
+        self.clear()
+        directory = self.desktop_dir()
+        try:
+            os.makedirs(directory, exist_ok=True)
+            entries = sorted(os.listdir(directory))[:32]
+        except OSError:
+            entries = []
+        for name in entries:
+            if name.startswith("."):
+                continue
+            path = os.path.join(directory, name)
+            try:
+                info = Gio.File.new_for_path(path).query_info(
+                    "standard::icon,standard::display-name",
+                    Gio.FileQueryInfoFlags.NONE, None)
+                icon = info.get_icon()
+                display = info.get_display_name() or name
+            except GLib.Error:
+                icon = Gio.ThemedIcon.new("text-x-generic")
+                display = name
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            image = Gtk.Image.new_from_gicon(icon)
+            image.set_pixel_size(44)
+            label = Gtk.Label(label=display)
+            label.set_ellipsize(Pango.EllipsizeMode.END)
+            label.set_max_width_chars(14)
+            label.set_justify(Gtk.Justification.CENTER)
+            box.append(image)
+            box.append(label)
+            button = Gtk.Button()
+            button.add_css_class("icon")
+            button.set_child(box)
+            button.set_tooltip_text(path)
+            button.connect("clicked", self.on_clicked, button, path)
+            self.flow.append(button)
+
+    def on_clicked(self, _button, button, path):
+        now = time.monotonic()
+        if self.last_click[0] == path and now - self.last_click[1] < 0.45:
+            self.last_click = (None, 0.0)
+            self.open_path(path)
+            return
+        self.last_click = (path, now)
+        child = self.flow.get_first_child()
+        while child is not None:
+            child.remove_css_class("selected")
+            child = child.get_next_sibling()
+        button.add_css_class("selected")
+
+    def open_path(self, path):
+        try:
+            if os.path.isdir(path):
+                subprocess.Popen(["pcmanfm", path])
+            else:
+                Gio.AppInfo.launch_default_for_uri(
+                    Gio.File.new_for_path(path).get_uri(), None)
+        except Exception:
+            pass
+
+    def watch_desktop(self):
+        try:
+            file = Gio.File.new_for_path(self.desktop_dir())
+            self.monitor = file.monitor_directory(
+                Gio.FileMonitorFlags.NONE, None)
+            self.monitor.connect("changed", lambda *_: self.reload())
+        except GLib.Error:
+            self.monitor = None
+
+    def reload_ui(self):
+        self.ui = reich_ui.load()
+        self.provider.load_from_data(css(self.ui).encode())
+        return True
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.reicharch.Desktop")
+
+    def do_activate(self):
+        self.win = Desktop(self)
+        self.win.present()
+
+
+def main():
+    App().run(None)
+
+
+if __name__ == "__main__":
+    main()

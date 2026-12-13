@@ -141,6 +141,8 @@ start_reich_comp() {
         reich-bg >"$RUNTIME/reich-bg.log" 2>&1 &
     env LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so GDK_BACKEND=wayland \
         reich-shell >"$RUNTIME/reich-shell.log" 2>&1 &
+    env LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so GDK_BACKEND=wayland \
+        reich-desktop >"$RUNTIME/reich-desktop.log" 2>&1 &
     foot >"$RUNTIME/foot.log" 2>&1 &
 }
 
