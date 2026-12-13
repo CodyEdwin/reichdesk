@@ -1,5 +1,20 @@
 # Changelog — reichdesk
 
+## 0.14.0 — 2026-12-13
+
+- **System tray (StatusNotifier/SNI)** in its own module (`lib/reich_tray.py`):
+  owns `org.kde.StatusNotifierWatcher`, proxies registered
+  `org.kde.StatusNotifierItem` services, renders IconPixmap (ARGB32) or
+  IconName icons at 22 px, and supports left-click Activate and right-click
+  ContextMenu. Registration is handled in an idle callback to avoid deadlocking
+  clients that are still inside their Register call. Items are removed when
+  their bus name vanishes.
+- Panel gets a tray box before the clock; icons use the shared theme CSS.
+- Verified with a real SNI test service: icon rendered, Activate and
+  ContextMenu delivered over D-Bus.
+- Limits: no SNI Menu (dbusmenu) popup rendering yet; items that only expose a
+  menu still respond to ContextMenu requests from the toolkit.
+
 ## 0.13.2 — 2026-12-13
 
 - **Layer-surface sizing fix**: layer surfaces are configured from their

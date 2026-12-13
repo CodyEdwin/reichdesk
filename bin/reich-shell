@@ -17,6 +17,7 @@ sys.path.insert(0, "/usr/local/lib/reichdesk")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "lib"))
 import reich_ui
+import reich_tray
 
 import gi
 
@@ -315,6 +316,12 @@ class Shell(Gtk.Window):
         spacer = Gtk.Box()
         spacer.set_hexpand(True)
         box.append(spacer)
+
+        self.traybox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,
+                               spacing=2)
+        self.traybox.set_margin_start(8)
+        box.append(self.traybox)
+        self.tray = reich_tray.Tray(self.get_application(), self.traybox)
 
         self.clock = Gtk.Label()
         self.clock.add_css_class("clock")

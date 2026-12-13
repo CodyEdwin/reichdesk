@@ -121,6 +121,8 @@ button.task {
 button.task:hover { background-color: %(hover)s; color: %(fg)s; }
 button.task.focused { background-color: %(accent)s; color: #04121c; }
 button.task.min { color: %(dim)s; font-style: italic; }
+button.tray { background: transparent; border: none; padding: 0 4px; }
+button.tray:hover { background-color: %(hover)s; border-radius: 4px; }
 label.clock { color: %(fg)s; }
 label.batt { color: #43c07a; }
 .notify-layer { background: transparent; }
