@@ -1,5 +1,41 @@
 # Changelog — reichdesk
 
+## 0.12.0 — 2026-12-13
+
+- **Fullscreen** (Super+F and client requests): frame is reparented above the
+  overlay layer so it covers the panel; decorations are hidden, content fills
+  the output, and the previous geometry/maximize state is restored on exit.
+- **Settings app** (`bin/reich-settings`): Appearance (font family/size, panel
+  bg/text/accent, wallpaper gradient), Shortcuts reference, About. Writes a
+  shared `~/.config/reichdesk/ui.conf` atomically.
+- **Shared config/live theme** (`lib/reich_ui.py`, `compositor/config.c`):
+  panel, launcher, background and X11 titlebars read the same file. Panel/bg
+  reload on SIGHUP; titlebars reload via SIGUSR1 (font family/size). Launcher
+  reads it per launch. JetBrains Mono Nerd Font is the default and now
+  user-customizable.
+- **Session bus + notifications**: `reichdesk` starts a private
+  `dbus-daemon --session` (reusing an inherited bus), and `reich-shell` owns
+  `org.freedesktop.Notifications`, rendering notification cards in a
+  layer-shell overlay (body/markup, CloseNotification, GetCapabilities).
+- **Panel actions**: show-desktop toggle (IPC `showdesktop`), session menu
+  (Settings / Restart desktop / Close session), settings gear.
+- **Bug fixes**:
+  - Unmap-before-destroy windows stayed in the IPC/taskbar list; a later title
+    change iterated freed memory (SIGSEGV). Added an explicit `registered`
+    flag and unregister on destroy regardless of map state.
+  - xdg toplevel listeners were removed after wlroots freed the toplevel,
+    tripping `destroy_xdg_toplevel` assertions. They are now removed on the
+    toplevel destroy signal.
+  - Notification layer used a right-only anchor and shrank to the label width;
+    it now anchors left+right with a fixed right-side area and wraps text.
+  - The session bus is stopped last so clients shut down cleanly.
+- Verified: fullscreen on/off, settings open/apply/reopen, live font/color
+  reload (panel + titlebar), notification display/close, show-desktop toggle,
+  session menu, xdg window close/reopen without crashes.
+- Limits: no system tray, lock screen, IME composition, audio/volume, or
+  multi-output yet; Alt+Tab is instant cycling without a switcher overlay;
+  panel height remains fixed at 30 px.
+
 ## 0.11.1 — 2026-12-13
 
 - Defensive NULL handling in the decor API so a failed titlebar allocation

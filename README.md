@@ -60,9 +60,10 @@ Then tap 🖥 in the ReichArch app. Any VNC client can also connect to
 
 ## Fonts
 
-The desktop uses **JetBrains Mono Nerd Font** everywhere: window titlebars,
-panel, launcher, and the swaybar. The future settings app will expose font
-customization; until then the family is fixed.
+The desktop defaults to **JetBrains Mono Nerd Font** everywhere: window
+titlebars, panel, launcher, and the swaybar. `reich-settings` changes the font
+family/size, panel colors and wallpaper via `~/.config/reichdesk/ui.conf`;
+panel/background/titlebars reload live.
 
 ## Window manager shortcuts (reich-comp)
 
@@ -70,6 +71,7 @@ customization; until then the family is fixed.
 | --- | --- |
 | Super+Return / Super+D | terminal / application launcher |
 | Alt+Tab | cycle windows (MRU) |
+| Super+F | fullscreen / restore |
 | Super+Q / Alt+F4 | close focused window |
 | Super+M | maximize / restore |
 | Super+H | minimize |

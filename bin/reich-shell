@@ -7,37 +7,28 @@ Run by sway on the desktop session.
 import glob
 import json
 import os
+import signal
 import socket
 import subprocess
+import sys
 import time
+
+sys.path.insert(0, "/usr/local/lib/reichdesk")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "lib"))
+import reich_ui
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gtk4LayerShell", "1.0")
-from gi.repository import Gdk, GLib, Gtk, Gtk4LayerShell as LayerShell, Pango
+from gi.repository import Gdk, Gio, GLib, Gtk, Gtk4LayerShell as LayerShell, Pango
 
-CSS = """
-window { background-color: #101720; }
-label { color: #d7dde5; font-family: "JetBrainsMono Nerd Font", monospace; font-size: 11px; }
-button {
-    background: transparent; border: none; border-radius: 4px;
-    padding: 0 8px; color: #7b8794;
-    font-family: "JetBrainsMono Nerd Font", monospace; font-size: 11px;
-}
-button:hover { background-color: #1b2735; color: #d7dde5; }
-button.focused { background-color: #1793d1; color: #04121c; font-weight: bold; }
-button.apps { color: #d7dde5; border: 1px solid #223040; }
-button.task {
-    background: transparent; border: none; border-radius: 4px;
-    padding: 0 8px; color: #aeb9c6;
-}
-button.task:hover { background-color: #1b2735; color: #d7dde5; }
-button.task.focused { background-color: #1793d1; color: #04121c; }
-button.task.min { color: #5f6b7a; font-style: italic; }
-label.clock { color: #d7dde5; }
-label.batt { color: #43c07a; }
-"""
+try:
+    gi.require_version("GLibUnix", "2.0")
+    from gi.repository import GLibUnix
+except (ValueError, ImportError):
+    GLibUnix = None
 
 
 def find_swaysock():
@@ -58,6 +49,143 @@ def swaymsg(*args):
         return out
     except Exception:
         return ""
+
+
+NOTIFY_XML = """
+<node>
+  <interface name="org.freedesktop.Notifications">
+    <method name="Notify">
+      <arg type="s" direction="in"/><arg type="u" direction="in"/>
+      <arg type="s" direction="in"/><arg type="s" direction="in"/>
+      <arg type="s" direction="in"/><arg type="as" direction="in"/>
+      <arg type="a{sv}" direction="in"/><arg type="i" direction="in"/>
+      <arg type="u" direction="out"/>
+    </method>
+    <method name="CloseNotification"><arg type="u" direction="in"/></method>
+    <method name="GetCapabilities"><arg type="as" direction="out"/></method>
+    <method name="GetServerInformation">
+      <arg type="s" direction="out"/><arg type="s" direction="out"/>
+      <arg type="s" direction="out"/><arg type="s" direction="out"/>
+    </method>
+    <signal name="NotificationClosed">
+      <arg type="u"/><arg type="u"/>
+    </signal>
+    <signal name="ActionInvoked"><arg type="u"/><arg type="s"/></signal>
+  </interface>
+</node>
+"""
+
+
+class Notifications:
+    """org.freedesktop.Notifications host rendered as layer-shell cards."""
+
+    def __init__(self, app):
+        self.app = app
+        self.next_id = 1
+        self.active = {}
+        self.win = None
+        self.box = None
+        try:
+            self.conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        except GLib.Error:
+            self.conn = None
+            return
+        if self.conn is None:
+            return
+        node = Gio.DBusNodeInfo.new_for_xml(NOTIFY_XML)
+        self.iface = node.interfaces[0]
+        self.conn.register_object("/org/freedesktop/Notifications", self.iface,
+                                  self.on_call, None, None)
+        Gio.bus_own_name_on_connection(
+            self.conn, "org.freedesktop.Notifications",
+            Gio.BusNameOwnerFlags.NONE, None, None)
+
+    def ensure_window(self):
+        if self.win is not None:
+            return
+        win = Gtk.Window(application=self.app)
+        win.set_decorated(False)
+        LayerShell.init_for_window(win)
+        LayerShell.set_namespace(win, "reich-notifications")
+        LayerShell.set_layer(win, LayerShell.Layer.OVERLAY)
+        # Anchor both horizontal edges so the layer surface gets a fixed
+        # width; a right-only anchor shrinks to the label's natural width.
+        LayerShell.set_anchor(win, LayerShell.Edge.TOP, True)
+        LayerShell.set_anchor(win, LayerShell.Edge.LEFT, True)
+        LayerShell.set_anchor(win, LayerShell.Edge.RIGHT, True)
+        LayerShell.set_margin(win, LayerShell.Edge.LEFT, 880)
+        LayerShell.set_margin(win, LayerShell.Edge.RIGHT, 8)
+        LayerShell.set_margin(win, LayerShell.Edge.TOP, 38)
+        LayerShell.set_exclusive_zone(win, 0)
+        win.set_default_size(392, -1)
+        LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.NONE)
+        win.add_css_class("notify-layer")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.set_size_request(360, -1)
+        win.set_child(box)
+        self.win = win
+        self.box = box
+
+    def on_call(self, conn, sender, path, interface, method, params, invocation):
+        try:
+            if method == "Notify":
+                (_app, replaces, _icon, summary, body, _actions,
+                 _hints, timeout) = params.unpack()
+                if replaces:
+                    nid = replaces
+                    self.close(replaces)
+                else:
+                    nid = self.next_id
+                    self.next_id += 1
+                self.show(nid, summary, body, timeout)
+                invocation.return_value(GLib.Variant("(u)", (nid,)))
+            elif method == "CloseNotification":
+                (nid,) = params.unpack()
+                self.close(nid)
+                invocation.return_value(None)
+            elif method == "GetCapabilities":
+                invocation.return_value(
+                    GLib.Variant("(as)", (["body", "body-markup"],)))
+            elif method == "GetServerInformation":
+                invocation.return_value(GLib.Variant(
+                    "(ssss)", ("reich-notify", "ReichArch", "1.0", "1.2")))
+            else:
+                invocation.return_value(None)
+        except Exception:
+            invocation.return_dbus_error("org.freedesktop.Notifications.Error",
+                                         "invalid arguments")
+
+    def show(self, nid, summary, body, timeout):
+        self.ensure_window()
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        card.add_css_class("notify-card")
+        card.set_hexpand(True)
+        title = Gtk.Label(label=summary or "")
+        title.set_xalign(0)
+        title.set_wrap(True)
+        title.set_max_width_chars(34)
+        title.add_css_class("notify-title")
+        text = Gtk.Label(label=body or "")
+        text.set_xalign(0)
+        text.set_wrap(True)
+        text.set_max_width_chars(34)
+        text.add_css_class("notify-body")
+        card.append(title)
+        card.append(text)
+        self.box.append(card)
+        self.active[nid] = card
+        self.win.present()
+        if timeout != 0:
+            ms = 5000 if timeout < 0 else max(1000, timeout)
+            GLib.timeout_add(ms, self.close, nid)
+
+    def close(self, nid):
+        card = self.active.pop(nid, None)
+        if card is not None:
+            self.box.remove(card)
+            if not self.active and self.win is not None:
+                self.win.hide()
+        return False
 
 
 class Ipc:
@@ -204,11 +332,58 @@ class Shell(Gtk.Window):
         apps.connect("clicked", lambda *_: subprocess.Popen(["reich-launch"]))
         box.append(apps)
 
-        provider = Gtk.CssProvider()
-        provider.load_from_data(CSS.encode())
+        self.desktop_btn = Gtk.Button(label="▭")
+        self.desktop_btn.add_css_class("apps")
+        self.desktop_btn.set_margin_start(6)
+        self.desktop_btn.set_tooltip_text("Show desktop")
+        self.desktop_btn.connect("clicked",
+                                 lambda *_: self.ipc.send("showdesktop"))
+        box.append(self.desktop_btn)
+
+        session = Gtk.MenuButton()
+        session.set_label("⏻")
+        session.add_css_class("apps")
+        session.set_margin_start(6)
+        session.set_tooltip_text("Session")
+        popover = Gtk.Popover()
+        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        menu.set_margin_top(6)
+        menu.set_margin_bottom(6)
+        menu.set_margin_start(6)
+        menu.set_margin_end(6)
+        for label, command in (
+                ("Settings", ["reich-settings"]),
+                ("Restart desktop", ["sh", "-c", "reichdesk restart"]),
+                ("Close session", ["sh", "-c", "reichdesk stop"])):
+            item = Gtk.Button(label=label)
+            item.connect("clicked",
+                         lambda _b, c=command: (popover.popdown(),
+                                                subprocess.Popen(c)))
+            menu.append(item)
+        popover.set_child(menu)
+        session.set_popover(popover)
+        box.append(session)
+
+        settings = Gtk.Button(label="⚙")
+        settings.add_css_class("apps")
+        settings.set_margin_start(6)
+        settings.set_tooltip_text("Settings")
+        settings.connect("clicked",
+                         lambda *_: subprocess.Popen(["reich-settings"]))
+        box.append(settings)
+
+        self.ui = reich_ui.load()
+        self.provider = Gtk.CssProvider()
+        self.provider.load_from_data(reich_ui.panel_css(self.ui).encode())
         Gtk.StyleContext.add_provider_for_display(
-            Gdk.Display.get_default(), provider,
+            Gdk.Display.get_default(), self.provider,
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        if GLibUnix is not None:
+            GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, signal.SIGHUP,
+                                self.reload_ui)
+        else:
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGHUP,
+                                 self.reload_ui)
 
         self.last_ws = None
         self.last_ipc = None
@@ -222,6 +397,11 @@ class Shell(Gtk.Window):
         GLib.timeout_add_seconds(1, self.refresh_clock)
         GLib.timeout_add_seconds(10, self.refresh_battery)
         self.present()
+
+    def reload_ui(self):
+        self.ui = reich_ui.load()
+        self.provider.load_from_data(reich_ui.panel_css(self.ui).encode())
+        return True
 
     def tick_ws(self):
         if not self.ipc.active and time.time() - self.last_ipc_try > 2:
@@ -314,6 +494,7 @@ class App(Gtk.Application):
 
     def do_activate(self):
         self.shell = Shell(self)
+        self.notifications = Notifications(self)
         self.shell.present()
 
 

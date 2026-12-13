@@ -21,7 +21,29 @@ COMP_PID=$RUNTIME/reichdesk-comp.pid
 VNC_PID=$RUNTIME/reichdesk-vnc.pid
 COMP_LOG=${REICHDESK_COMP_LOG:-/tmp/reichdesk-$COMPOSITOR.log}
 VNC_LOG=${REICHDESK_VNC_LOG:-/tmp/reichdesk-wayvnc.log}
+DBUS_PID=$RUNTIME/reichdesk-dbus.pid
 PORT=${REICHDESK_PORT:-5900}
+
+start_dbus() {
+    # GTK/portals/notifications expect a session bus. Reuse an inherited one
+    # (e.g. when started from an app terminal), otherwise start our own.
+    if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+        return 0
+    fi
+    if ! command -v dbus-daemon >/dev/null 2>&1; then
+        echo "reichdesk: dbus-daemon missing; notifications/tray disabled" >&2
+        return 0
+    fi
+    out=$(dbus-daemon --session --fork --print-address=1 --print-pid=1 2>/dev/null) || return 0
+    addr=$(printf '%s\n' "$out" | sed -n '1p')
+    pid=$(printf '%s\n' "$out" | sed -n '2p')
+    if [ -n "$addr" ] && [ -n "$pid" ]; then
+        DBUS_SESSION_BUS_ADDRESS=$addr
+        export DBUS_SESSION_BUS_ADDRESS
+        echo "$pid" >"$DBUS_PID"
+        echo "  dbus: session bus (pid $pid)"
+    fi
+}
 
 stop() {
     if [ -f "$VNC_PID" ]; then kill "$(cat "$VNC_PID")" 2>/dev/null || true; fi
@@ -34,7 +56,9 @@ stop() {
     pkill -f /usr/local/bin/reich-bg 2>/dev/null || true
     pkill -f /usr/local/bin/reich-launch 2>/dev/null || true
     pkill -f /usr/local/bin/reich-shell 2>/dev/null || true
-    rm -f "$VNC_PID" "$COMP_PID" "$RUNTIME/reichdesk-sway.pid" \
+    # Stop the private session bus last so clients can shut down cleanly.
+    if [ -f "$DBUS_PID" ]; then kill "$(cat "$DBUS_PID")" 2>/dev/null || true; fi
+    rm -f "$VNC_PID" "$COMP_PID" "$DBUS_PID" "$RUNTIME/reichdesk-sway.pid" \
         "$RUNTIME/reich-comp.display" "$RUNTIME/$SOCKET" "$RUNTIME/$SOCKET.lock" \
         "$RUNTIME/reichdesk.pid" 2>/dev/null || true
     echo "reichdesk: stopped"
@@ -127,6 +151,11 @@ start() {
         return 0
     fi
     stop >/dev/null 2>&1 || true
+
+    export XDG_SESSION_TYPE=wayland
+    export XDG_SESSION_DESKTOP=reichdesk
+    export XDG_CURRENT_DESKTOP=XFCE
+    start_dbus
 
     if [ "$COMPOSITOR" = "reich-comp" ]; then
         start_reich_comp || return 1

@@ -34,7 +34,8 @@ bin/reichdesk           start/stop/status wrapper
 scripts/start-desktop.sh
 scripts/stop-desktop.sh
 viewer/                 noVNC assets + websocket proxy (stdlib)
-compositor/             reich-comp (wlroots), decor.c/.h, input-test, comp-harness.sh
+compositor/             reich-comp (wlroots), config, decor, input-test, harness
+lib/reich_ui.py         shared appearance config for Python UI components
 shell/                  reich-shell (layer-shell client) — phase 3
 ```
 
@@ -91,9 +92,9 @@ Tag `vX.Y.Z`, keep `CHANGELOG.md` current, and sync the integration bits into
 
 ## Font policy
 
-- Desktop UI (compositor titlebars, panel, launcher, swaybar) uses
-  **JetBrains Mono Nerd Font**. The settings app will own customization later;
-  do not scatter arbitrary font families in components.
+- Desktop UI defaults to **JetBrains Mono Nerd Font**; `reich-settings` owns
+  user customization through `~/.config/reichdesk/ui.conf` (read by C and
+  Python components). Do not scatter hardcoded families.
 
 ## Language policy
 

@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""reich-settings — ReichArch desktop settings.
+
+Appearance (font, panel colors, wallpaper), shortcuts reference, about.
+Writes the shared ui.conf read by the compositor titlebars, panel, launcher and
+background, then asks the running components to reload.
+"""
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/local/lib/reichdesk")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "lib"))
+import reich_ui
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gdk, Gtk
+
+SHORTCUTS = [
+    ("Super+Return", "Open a terminal (foot)"),
+    ("Super+D", "Application launcher"),
+    ("Super+F", "Toggle fullscreen"),
+    ("Super+M", "Maximize / restore"),
+    ("Super+H", "Minimize"),
+    ("Super+Q / Alt+F4", "Close window"),
+    ("Super+Left / Right", "Snap to half of the screen"),
+    ("Super+Up / Down", "Maximize / restore"),
+    ("Super+1..4", "Switch workspace"),
+    ("Super+Shift+1..4", "Move window to workspace"),
+    ("Alt+Tab", "Cycle windows (MRU)"),
+    ("Alt+drag", "Move window"),
+    ("Alt+right-drag", "Resize window"),
+    ("Middle-click task", "Close window from the taskbar"),
+]
+
+
+def field(grid, row, label, widget):
+    text = Gtk.Label(label=label)
+    text.set_xalign(0)
+    grid.attach(text, 0, row, 1, 1)
+    widget.set_hexpand(True)
+    grid.attach(widget, 1, row, 1, 1)
+
+
+class Settings(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="ReichArch Settings")
+        self.set_default_size(680, 560)
+        self.ui = reich_ui.load()
+        self.provider = Gtk.CssProvider()
+        self.apply_css()
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), self.provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        header = Gtk.HeaderBar()
+        self.set_titlebar(header)
+        apply = Gtk.Button(label="Apply")
+        apply.add_css_class("suggested-action")
+        apply.connect("clicked", self.apply)
+        header.pack_end(apply)
+
+        stack = Gtk.Stack()
+        stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        switcher = Gtk.StackSwitcher()
+        switcher.set_stack(stack)
+        header.set_title_widget(switcher)
+
+        stack.add_titled(self.appearance_page(), "appearance", "Appearance")
+        stack.add_titled(self.shortcuts_page(), "shortcuts", "Shortcuts")
+        stack.add_titled(self.about_page(), "about", "About")
+        self.set_child(stack)
+
+    def appearance_page(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.set_margin_top(18)
+        box.set_margin_bottom(12)
+        box.set_margin_start(18)
+        box.set_margin_end(18)
+
+        grid = Gtk.Grid()
+        grid.set_row_spacing(10)
+        grid.set_column_spacing(14)
+        row = 0
+
+        self.font_family = Gtk.Entry()
+        self.font_family.set_text(self.ui["font_family"])
+        field(grid, row, "Font family", self.font_family)
+        row += 1
+
+        self.font_size = Gtk.SpinButton.new_with_range(8, 16, 1)
+        self.font_size.set_value(self.ui["font_size"])
+        field(grid, row, "Font size", self.font_size)
+        row += 1
+
+        self.panel_bg = Gtk.Entry()
+        self.panel_bg.set_text(self.ui["panel_bg"])
+        field(grid, row, "Panel background (#rrggbb)", self.panel_bg)
+        row += 1
+
+        self.panel_fg = Gtk.Entry()
+        self.panel_fg.set_text(self.ui["panel_fg"])
+        field(grid, row, "Panel text (#rrggbb)", self.panel_fg)
+        row += 1
+
+        self.panel_accent = Gtk.Entry()
+        self.panel_accent.set_text(self.ui["panel_accent"])
+        field(grid, row, "Panel accent (#rrggbb)", self.panel_accent)
+        row += 1
+
+        self.wall_top = Gtk.Entry()
+        self.wall_top.set_text(self.ui["wall_top"])
+        field(grid, row, "Wallpaper top (#rrggbb)", self.wall_top)
+        row += 1
+
+        self.wall_bottom = Gtk.Entry()
+        self.wall_bottom.set_text(self.ui["wall_bottom"])
+        field(grid, row, "Wallpaper bottom (#rrggbb)", self.wall_bottom)
+        row += 1
+
+        box.append(grid)
+
+        note = Gtk.Label(
+            label="Panel, launcher, wallpaper and window titlebars update "
+                  "immediately. Font sizes above 16 px need a taller panel "
+                  "and are not offered yet.")
+        note.set_wrap(True)
+        note.set_xalign(0)
+        note.add_css_class("dim-label")
+        box.append(note)
+
+        self.status = Gtk.Label(label="")
+        self.status.set_xalign(0)
+        box.append(self.status)
+        return box
+
+    def apply_css(self):
+        css = ('window, label, button, entry, spinbutton { font-family: %s; '
+               'font-size: %dpx; }' % (reich_ui.font_css(self.ui),
+                                       self.ui["font_size"]))
+        self.provider.load_from_data(css.encode())
+
+    def shortcuts_page(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.set_margin_top(18)
+        box.set_margin_bottom(18)
+        box.set_margin_start(18)
+        box.set_margin_end(18)
+        grid = Gtk.Grid()
+        grid.set_row_spacing(6)
+        grid.set_column_spacing(18)
+        for row, (keys, action) in enumerate(SHORTCUTS):
+            key_label = Gtk.Label(label=keys)
+            key_label.set_xalign(0)
+            key_label.add_css_class("monospace")
+            action_label = Gtk.Label(label=action)
+            action_label.set_xalign(0)
+            grid.attach(key_label, 0, row, 1, 1)
+            grid.attach(action_label, 1, row, 1, 1)
+        box.append(grid)
+        return box
+
+    def about_page(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.set_margin_top(18)
+        box.set_margin_start(18)
+        box.set_margin_end(18)
+        title = Gtk.Label(label="ReichArch Desktop")
+        title.add_css_class("title-1")
+        title.set_xalign(0)
+        box.append(title)
+        text = Gtk.Label(
+            label="Compositor: reich-comp (wlroots, XWayland, SSD titles)\n"
+                  "Panel: reich-shell  ·  Launcher: reich-launch\n"
+                  "Background: reich-bg  ·  File manager: pcmanfm\n\n"
+                  "Settings file: " + reich_ui.path())
+        text.set_xalign(0)
+        text.set_wrap(True)
+        text.add_css_class("dim-label")
+        box.append(text)
+        return box
+
+    def notify(self, text):
+        self.status.set_text(text)
+
+    def apply(self, _button):
+        cfg = {
+            "font_family": self.font_family.get_text(),
+            "font_size": self.font_size.get_value_as_int(),
+            "panel_bg": self.panel_bg.get_text(),
+            "panel_fg": self.panel_fg.get_text(),
+            "panel_accent": self.panel_accent.get_text(),
+            "wall_top": self.wall_top.get_text(),
+            "wall_bottom": self.wall_bottom.get_text(),
+        }
+        reich_ui.save(cfg)
+        self.ui = reich_ui.load()
+
+        # Panel and background support live reload; the compositor reloads its
+        # titlebar font on SIGUSR1.
+        for pattern, sig in (
+                ("/usr/local/bin/[r]eich-shell", "HUP"),
+                ("/usr/local/bin/[r]eich-bg", "HUP"),
+                ("/usr/local/bin/[r]eich-comp", "USR1")):
+            try:
+                subprocess.run(["pkill", "-%s" % sig, "-f", pattern],
+                               stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=2)
+            except Exception:
+                pass
+        self.notify("Applied.")
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.reicharch.Settings")
+
+    def do_activate(self):
+        win = Settings(self)
+        win.present()
+
+
+def main():
+    App().run(None)
+
+
+if __name__ == "__main__":
+    main()

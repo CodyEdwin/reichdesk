@@ -16,9 +16,12 @@
 
 #include <wlr/interfaces/wlr_buffer.h>
 
-#define FONT_FAMILY "JetBrainsMono Nerd Font"
-#define FONT_SIZE 12.0
 #define TITLE_PAD 7.0
+
+/* Global defaults so new and existing decorations can be re-rendered when the
+ * settings app changes the font. */
+static char default_font[64] = "JetBrainsMono Nerd Font";
+static double default_size = 12.0;
 
 struct decor_buffer {
     struct wlr_buffer base;
@@ -118,9 +121,9 @@ static void decor_render(struct decor *decor) {
     cairo_rectangle(cr, 0, DECOR_HEIGHT - 1, width, 1);
     cairo_fill(cr);
 
-    cairo_select_font_face(cr, FONT_FAMILY, CAIRO_FONT_SLANT_NORMAL,
+    cairo_select_font_face(cr, default_font, CAIRO_FONT_SLANT_NORMAL,
                            CAIRO_FONT_WEIGHT_NORMAL);
-    cairo_set_font_size(cr, FONT_SIZE);
+    cairo_set_font_size(cr, default_size);
     if (decor->focused) {
         cairo_set_source_rgb(cr, 0.88, 0.92, 0.96);
     } else {
@@ -131,7 +134,7 @@ static void decor_render(struct decor *decor) {
                     width - 3 * DECOR_BUTTON_WIDTH - TITLE_PAD - 4,
                     DECOR_HEIGHT);
     cairo_clip(cr);
-    cairo_move_to(cr, TITLE_PAD, DECOR_HEIGHT / 2.0 + FONT_SIZE / 2.0 - 2);
+    cairo_move_to(cr, TITLE_PAD, DECOR_HEIGHT / 2.0 + default_size / 2.0 - 2);
     cairo_show_text(cr, decor->title);
     cairo_restore(cr);
 
@@ -155,6 +158,21 @@ static void decor_render(struct decor *decor) {
         wlr_scene_buffer_set_buffer(decor->scene_buffer, &buffer->base);
     }
     wlr_buffer_drop(&buffer->base);
+}
+
+void decor_set_default_font(const char *family, double size) {
+    if (family != NULL && family[0] != '\0') {
+        snprintf(default_font, sizeof(default_font), "%s", family);
+    }
+    if (size >= 6.0 && size <= 36.0) {
+        default_size = size;
+    }
+}
+
+void decor_refresh(struct decor *decor) {
+    if (decor != NULL) {
+        decor_render(decor);
+    }
 }
 
 struct decor *decor_create(struct wlr_scene_tree *parent, int width) {

@@ -33,6 +33,9 @@ struct decor *decor_create(struct wlr_scene_tree *parent, int width);
 void decor_destroy(struct decor *decor);
 struct wlr_scene_tree *decor_tree(struct decor *decor);
 
+void decor_set_default_font(const char *family, double size);
+void decor_refresh(struct decor *decor);
+
 void decor_set_size(struct decor *decor, int width);
 void decor_set_title(struct decor *decor, const char *title);
 void decor_set_focused(struct decor *decor, bool focused);

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Comment=ReichArch desktop appearance, fonts and shortcuts
+Exec=reich-settings
+Icon=preferences-system
+Terminal=false
+Categories=Settings;DesktopSettings;GTK;
+Keywords=settings;appearance;font;wallpaper;shortcuts;

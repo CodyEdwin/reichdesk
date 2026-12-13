@@ -8,6 +8,13 @@ import os
 import shlex
 import subprocess
 
+import sys
+
+sys.path.insert(0, "/usr/local/lib/reichdesk")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "lib"))
+import reich_ui
+
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -27,7 +34,7 @@ entry {
 list { background: transparent; }
 row { padding: 7px 10px; border-radius: 6px; }
 row:selected { background-color: #1793d1; color: #04121c; }
-label { color: #d7dde5; font-family: "JetBrainsMono Nerd Font", monospace; font-size: 13px; }
+label { color: #d7dde5; font-family: __FONT__; font-size: __SIZE__px; }
 label.dim { color: #7b8794; font-size: 11px; }
 """
 
@@ -130,8 +137,11 @@ class Launcher(Gtk.Window):
         key.connect("key-pressed", self.on_key)
         self.add_controller(key)
 
+        self.ui = reich_ui.load()
+        css = CSS.replace("__FONT__", reich_ui.font_css(self.ui)) \
+                 .replace("__SIZE__", str(self.ui["font_size"]))
         provider = Gtk.CssProvider()
-        provider.load_from_data(CSS.encode())
+        provider.load_from_data(css.encode())
         Gtk.StyleContext.add_provider_for_display(
             Gdk.Display.get_default(), provider,
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
