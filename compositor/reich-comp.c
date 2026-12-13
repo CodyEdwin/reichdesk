@@ -1105,6 +1105,9 @@ struct popup_view {
 
 static struct wlr_scene_tree *tree_for_surface(struct server *s,
                                                struct wlr_surface *surface) {
+    if (surface == NULL) {
+        return s->xdg_tree;
+    }
     struct view *v;
     wl_list_for_each(v, &s->views, link) {
         if (v->surface == surface) {
@@ -1150,6 +1153,12 @@ static void server_new_xdg_popup(struct wl_listener *listener, void *data) {
     struct server *server = wl_container_of(listener, server, new_xdg_popup);
     struct wlr_xdg_popup *popup = data;
 
+    wlr_log(WLR_INFO, "new xdg popup parent=%p base=%p",
+            (void *)popup->parent, (void *)popup->base);
+    if (popup->parent == NULL) {
+        wlr_log(WLR_ERROR, "xdg popup without a parent; ignoring");
+        return;
+    }
     struct popup_view *pv = calloc(1, sizeof(*pv));
     if (pv == NULL) {
         return;

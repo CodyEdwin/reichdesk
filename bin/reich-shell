@@ -322,6 +322,8 @@ class Shell(Gtk.Window):
         self.traybox.set_margin_start(8)
         box.append(self.traybox)
         self.tray = reich_tray.Tray(self.get_application(), self.traybox)
+        self.session_win = None
+        self.session_hover = False
 
         self.clock = Gtk.Label()
         self.clock.add_css_class("clock")
@@ -346,28 +348,11 @@ class Shell(Gtk.Window):
                                  lambda *_: self.ipc.send("showdesktop"))
         box.append(self.desktop_btn)
 
-        session = Gtk.MenuButton()
-        session.set_label("⏻")
+        session = Gtk.Button(label="⏻")
         session.add_css_class("apps")
         session.set_margin_start(6)
         session.set_tooltip_text("Session")
-        popover = Gtk.Popover()
-        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        menu.set_margin_top(6)
-        menu.set_margin_bottom(6)
-        menu.set_margin_start(6)
-        menu.set_margin_end(6)
-        for label, command in (
-                ("Settings", ["reich-settings"]),
-                ("Restart desktop", ["sh", "-c", "reichdesk restart"]),
-                ("Close session", ["sh", "-c", "reichdesk stop"])):
-            item = Gtk.Button(label=label)
-            item.connect("clicked",
-                         lambda _b, c=command: (popover.popdown(),
-                                                subprocess.Popen(c)))
-            menu.append(item)
-        popover.set_child(menu)
-        session.set_popover(popover)
+        session.connect("clicked", lambda *_: self.toggle_session_menu())
         box.append(session)
 
         settings = Gtk.Button(label="⚙")
@@ -403,6 +388,58 @@ class Shell(Gtk.Window):
         GLib.timeout_add_seconds(1, self.refresh_clock)
         GLib.timeout_add_seconds(10, self.refresh_battery)
         self.present()
+
+    def ensure_session_menu(self):
+        if self.session_win is not None:
+            return
+        win = Gtk.Window(application=self.get_application())
+        win.set_decorated(False)
+        LayerShell.init_for_window(win)
+        LayerShell.set_namespace(win, "reich-session-menu")
+        LayerShell.set_layer(win, LayerShell.Layer.OVERLAY)
+        LayerShell.set_anchor(win, LayerShell.Edge.TOP, True)
+        LayerShell.set_anchor(win, LayerShell.Edge.RIGHT, True)
+        LayerShell.set_margin(win, LayerShell.Edge.TOP, 34)
+        LayerShell.set_margin(win, LayerShell.Edge.RIGHT, 8)
+        LayerShell.set_exclusive_zone(win, 0)
+        LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.NONE)
+        win.set_default_size(210, -1)
+        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        menu.add_css_class("session-menu")
+        for label, command in (
+                ("Settings", ["reich-settings"]),
+                ("Restart desktop", ["sh", "-c", "reichdesk restart"]),
+                ("Close session", ["sh", "-c", "reichdesk stop"])):
+            item = Gtk.Button(label=label)
+            item.connect("clicked", self.session_action, command)
+            menu.append(item)
+        win.set_child(menu)
+        motion = Gtk.EventControllerMotion()
+        motion.connect("enter", lambda *_: setattr(self, "session_hover", True))
+        motion.connect("leave", self.session_leave)
+        win.add_controller(motion)
+        self.session_win = win
+
+    def session_leave(self, *_args):
+        if self.session_hover:
+            self.session_hover = False
+            if self.session_win is not None:
+                self.session_win.hide()
+
+    def toggle_session_menu(self):
+        self.ensure_session_menu()
+        if self.session_win.get_visible():
+            self.session_win.hide()
+        else:
+            self.session_win.present()
+
+    def session_action(self, _button, command):
+        if self.session_win is not None:
+            self.session_win.hide()
+        try:
+            subprocess.Popen(command)
+        except OSError:
+            pass
 
     def reload_ui(self):
         self.ui = reich_ui.load()

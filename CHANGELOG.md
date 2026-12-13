@@ -1,5 +1,19 @@
 # Changelog — reichdesk
 
+## 0.16.1 — 2026-12-13
+
+- **Session menu as a layer-shell card** instead of a Gtk.Popover. GTK creates
+  parentless xdg popups for layer-surface popovers, which wlroots cannot place;
+  the menu now renders reliably below the power button (Settings / Restart
+  desktop / Close session) and hides on pointer leave or action.
+- **Crash guard**: xdg popups with a NULL parent are logged and ignored instead
+  of calling `wlr_xdg_surface_try_from_wlr_surface(NULL)` (SIGSEGV).
+- Removed the experimental desktop right-click popover (same parentless-popup
+  limitation); desktop icons/double-click remain. A layer-shell desktop menu is
+  future work.
+- Verified: session menu opens/actions, no compositor crash, desktop icons
+  still launch.
+
 ## 0.16.0 — 2026-12-13
 
 - **Desktop icon layer** (`bin/reich-desktop`): transparent wlr-layer-shell
