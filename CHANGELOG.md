@@ -1,5 +1,15 @@
 # Changelog — reichdesk
 
+## 0.17.0 — 2026-12-13
+
+- **Desktop context menu** as a layer-shell card at the pointer (Open
+  Terminal / File Manager / Settings / Reload Icons). No Gtk.Popover, so it
+  does not hit the parentless-xdg-popup limitation; hides on pointer leave or
+  action.
+- Verified: right-click opens the styled menu; actions launch their commands
+  (file manager needs the session DISPLAY, which the live session exports).
+- Limits: no desktop icon drag/rename or per-icon context menu yet.
+
 ## 0.16.1 — 2026-12-13
 
 - **Session menu as a layer-shell card** instead of a Gtk.Popover. GTK creates

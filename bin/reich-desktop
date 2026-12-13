@@ -39,7 +39,18 @@ button.icon {
 }
 button.icon:hover { background-color: rgba(23, 147, 209, 0.22); }
 button.icon.selected { background-color: rgba(23, 147, 209, 0.38); }
+.desktop-menu {
+    background-color: %(bg)s; border: 1px solid #223040;
+    border-radius: 8px; padding: 6px;
+}
+.desktop-menu button {
+    background: transparent; border: none; border-radius: 4px;
+    color: %(fg)s; font-family: %(font)s; font-size: %(size)dpx;
+    padding: 6px 10px;
+}
+.desktop-menu button:hover { background-color: rgba(23, 147, 209, 0.25); }
 """ % {"fg": cfg["panel_fg"], "font": reich_ui.font_css(cfg),
+       "bg": cfg["panel_bg"],
        "size": max(9, int(cfg["font_size"]) - 2)}
 
 
@@ -75,6 +86,14 @@ class Desktop(Gtk.Window):
         self.flow.set_halign(Gtk.Align.START)
         self.flow.set_selection_mode(Gtk.SelectionMode.NONE)
         self.set_child(self.flow)
+
+        self.menu_win = None
+        self.menu_hover = False
+        right = Gtk.GestureClick()
+        right.set_button(3)
+        right.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        right.connect("pressed", self.on_right_click)
+        self.add_controller(right)
 
         self.monitor = None
         self.last_click = (None, 0.0)
@@ -147,6 +166,69 @@ class Desktop(Gtk.Window):
             child.remove_css_class("selected")
             child = child.get_next_sibling()
         button.add_css_class("selected")
+
+    def ensure_menu(self):
+        if self.menu_win is not None:
+            return
+        win = Gtk.Window(application=self.get_application())
+        win.set_decorated(False)
+        LayerShell.init_for_window(win)
+        LayerShell.set_namespace(win, "reich-desktop-menu")
+        LayerShell.set_layer(win, LayerShell.Layer.OVERLAY)
+        LayerShell.set_anchor(win, LayerShell.Edge.TOP, True)
+        LayerShell.set_anchor(win, LayerShell.Edge.LEFT, True)
+        LayerShell.set_exclusive_zone(win, 0)
+        LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.NONE)
+        win.set_default_size(210, -1)
+        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        menu.add_css_class("desktop-menu")
+        for label, command in (
+                ("Open Terminal", ["foot"]),
+                ("File Manager", ["pcmanfm", os.path.expanduser("~")]),
+                ("Settings", ["reich-settings"]),
+                ("Reload Icons", None)):
+            item = Gtk.Button(label=label)
+            item.connect("clicked", self.on_menu, command)
+            menu.append(item)
+        win.set_child(menu)
+        motion = Gtk.EventControllerMotion()
+        motion.connect("enter", lambda *_: setattr(self, "menu_hover", True))
+        motion.connect("leave", self.on_menu_leave)
+        win.add_controller(motion)
+        self.menu_win = win
+
+    def on_right_click(self, _gesture, _n, x, y):
+        self.ensure_menu()
+        display = Gdk.Display.get_default()
+        width, height = 1280, 800
+        if display is not None:
+            monitor = display.get_monitors().get_item(0)
+            if monitor is not None:
+                geometry = monitor.get_geometry()
+                width, height = geometry.width, geometry.height
+        left = max(0, min(int(x), width - 230))
+        top = max(0, min(int(y), height - 230))
+        LayerShell.set_margin(self.menu_win, LayerShell.Edge.LEFT, left)
+        LayerShell.set_margin(self.menu_win, LayerShell.Edge.TOP, top)
+        self.menu_hover = False
+        self.menu_win.present()
+
+    def on_menu_leave(self, *_args):
+        if self.menu_hover:
+            self.menu_hover = False
+            if self.menu_win is not None:
+                self.menu_win.hide()
+
+    def on_menu(self, _button, command):
+        if self.menu_win is not None:
+            self.menu_win.hide()
+        if command is None:
+            self.reload()
+        else:
+            try:
+                subprocess.Popen(command)
+            except OSError:
+                pass
 
     def open_path(self, path):
         try:
