@@ -1,5 +1,12 @@
 # Changelog — reichdesk
 
+## 0.13.0 — 2026-12-13
+
+- **Our compositor is now the default session.** `reichdesk start|restart`
+  runs `reich-comp` (WM, X11 titlebars, taskbar/workspaces, notifications,
+  settings, XWayland) unless `REICHDESK_COMPOSITOR=sway` is set. Sway remains
+  available as a fallback for comparison/debugging.
+
 ## 0.12.0 — 2026-12-13
 
 - **Fullscreen** (Super+F and client requests): frame is reparented above the

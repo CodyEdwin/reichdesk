@@ -48,11 +48,11 @@ native Android-surface backend later.
 ## Usage (on the device)
 
 ```sh
-reichdesk start          # headless sway + wayvnc on 127.0.0.1:5900
+reichdesk start          # our reich-comp desktop + wayvnc on 127.0.0.1:5900
 reichdesk status
 reichdesk stop
 
-REICHDESK_COMPOSITOR=reich-comp reichdesk restart   # preview our compositor
+REICHDESK_COMPOSITOR=sway reichdesk restart   # old sway session (fallback)
 ```
 
 Then tap 🖥 in the ReichArch app. Any VNC client can also connect to

@@ -2,17 +2,18 @@
 # reichdesk — headless Wayland desktop (compositor + wayvnc on 127.0.0.1:5900).
 # Runs inside the ReichArch chroot as the desktop user.
 #
-# REICHDESK_COMPOSITOR=sway (default) or reich-comp. The reich-comp session is
-# an opt-in preview: it lacks popups, server-side decorations and multi-output.
+# REICHDESK_COMPOSITOR=reich-comp (default) or sway. reich-comp is our desktop:
+# WM, X11 titlebars, taskbar/workspaces, notifications, settings. Set
+# REICHDESK_COMPOSITOR=sway for the old bootstrap session.
 set -u
 RUNTIME=${XDG_RUNTIME_DIR:-$HOME/.run}
 export XDG_RUNTIME_DIR="$RUNTIME"
-COMPOSITOR=${REICHDESK_COMPOSITOR:-sway}
+COMPOSITOR=${REICHDESK_COMPOSITOR:-reich-comp}
 case "$COMPOSITOR" in
     sway) SOCKET=${REICHDESK_SOCKET:-wayland-1} ;;
     reich-comp) SOCKET=${REICHDESK_SOCKET:-wayland-reich} ;;
     *)
-        echo "reichdesk: unknown compositor '$COMPOSITOR' (sway|reich-comp)" >&2
+        echo "reichdesk: unknown compositor '$COMPOSITOR' (reich-comp|sway)" >&2
         exit 2
         ;;
 esac
