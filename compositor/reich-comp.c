@@ -54,6 +54,7 @@
 
 #include "config.h"
 #include "decor.h"
+#include "switcher.h"
 #include <wlr/util/log.h>
 
 #define OUTPUT_W 1280
@@ -124,6 +125,8 @@ struct server {
     struct wlr_scene_tree *fullscreen_tree;
     struct view *fullscreen_view;
     bool show_desktop;
+    bool switcher_active;
+    struct switcher *switcher;
 
     struct wl_listener new_output;
     struct wl_listener new_xdg_toplevel;
@@ -245,6 +248,8 @@ struct x11_view {
 static void focus_surface(struct server *server, struct wlr_surface *surface);
 static void ipc_broadcast(struct server *server);
 static void view_set_fullscreen(struct view *v, bool on);
+static void view_identity(struct view *v, char *app, size_t app_size,
+                          char *title, size_t title_size);
 
 static int reload_ui(int signal_number, void *data) {
     (void)signal_number;
@@ -523,6 +528,10 @@ static void view_unregister(struct view *v) {
     if (s->last_title_view == v) {
         s->last_title_view = NULL;
     }
+    if (s->switcher_active) {
+        s->switcher_active = false;
+        switcher_hide(s->switcher);
+    }
     if (s->fullscreen_view == v) {
         s->fullscreen_view = NULL;
     }
@@ -571,6 +580,33 @@ static void view_cycle_focus(struct server *s) {
     wl_list_insert(s->views.prev, &head->link);
     struct view *next = wl_container_of(s->views.next, next, link);
     view_focus(next);
+
+    if (s->switcher != NULL && s->focused_view != NULL) {
+        struct switcher_entry entries[8];
+        int count = 0;
+        struct view *it;
+        wl_list_for_each(it, &s->views, link) {
+            if (!it->mapped || it->minimized ||
+                it->workspace != s->workspace) {
+                continue;
+            }
+            entries[count].id = it->id;
+            char app[64];
+            view_identity(it, app, sizeof(app), entries[count].title,
+                          sizeof(entries[count].title));
+            count++;
+            if (count == 8) {
+                break;
+            }
+        }
+        if (count > 0) {
+            int height = count * 26 + 20;
+            switcher_show(s->switcher, entries, count, s->focused_view->id,
+                          (OUTPUT_W - 480) / 2, (OUTPUT_H - height) / 2,
+                          s->ui.font_family, s->ui.font_size);
+            s->switcher_active = true;
+        }
+    }
 }
 
 static void view_restore(struct view *v) {
@@ -1940,7 +1976,11 @@ static void cursor_button(struct wl_listener *listener, void *data) {
             &server->scene->tree.node, server->cursor->x, server->cursor->y,
             &rx, &ry);
         struct view *v = view_at_node(server, node);
-        if (v != NULL && view_is_decorated(v) &&
+        if (server->switcher_active) {
+        server->switcher_active = false;
+        switcher_hide(server->switcher);
+    }
+    if (v != NULL && view_is_decorated(v) &&
             server->cursor->y >= v->y &&
             server->cursor->y < v->y + DECOR_HEIGHT) {
             struct x11_view *xv = v->impl;
@@ -2130,6 +2170,15 @@ static void keyboard_key(struct wl_listener *listener, void *data) {
         server->consumed_keys[idx] = false;
         return;
     }
+    if (!pressed && server->keyboard != NULL) {
+        xkb_keysym_t sym = xkb_state_key_get_one_sym(
+            server->keyboard->xkb_state, event->keycode + 8);
+        if ((sym == XKB_KEY_Alt_L || sym == XKB_KEY_Alt_R) &&
+            server->switcher_active) {
+            server->switcher_active = false;
+            switcher_hide(server->switcher);
+        }
+    }
     bool view_focused = server->focused_view != NULL &&
                         server->focused_view->surface == server->focused;
     if (pressed && view_focused && server->keyboard != NULL) {
@@ -2273,6 +2322,7 @@ int main(int argc, char **argv) {
     server.layers[LAYER_TOP] = wlr_scene_tree_create(&server.scene->tree);
     server.layers[LAYER_OVERLAY] = wlr_scene_tree_create(&server.scene->tree);
     server.fullscreen_tree = wlr_scene_tree_create(&server.scene->tree);
+    server.switcher = switcher_create(&server.scene->tree);
 
     /* Make the stacking explicit instead of relying on tree creation order:
      * background, bottom, normal windows, top, overlay, fullscreen. */

@@ -34,7 +34,7 @@ bin/reichdesk           start/stop/status wrapper
 scripts/start-desktop.sh
 scripts/stop-desktop.sh
 viewer/                 noVNC assets + websocket proxy (stdlib)
-compositor/             reich-comp (wlroots), config, decor, input-test, harness
+compositor/             reich-comp (wlroots), config, decor, switcher, tests
 lib/reich_ui.py         shared appearance config for Python UI components
 shell/                  reich-shell (layer-shell client) — phase 3
 ```

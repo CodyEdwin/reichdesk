@@ -70,7 +70,7 @@ panel/background/titlebars reload live.
 | Keys | Action |
 | --- | --- |
 | Super+Return / Super+D | terminal / application launcher |
-| Alt+Tab | cycle windows (MRU) |
+| Alt+Tab | switcher overlay / cycle windows (MRU) |
 | Super+F | fullscreen / restore |
 | Super+Q / Alt+F4 | close focused window |
 | Super+M | maximize / restore |

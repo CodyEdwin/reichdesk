@@ -1,5 +1,17 @@
 # Changelog — reichdesk
 
+## 0.15.0 — 2026-12-13
+
+- **Alt+Tab switcher overlay**, rendered by the compositor itself
+  (`compositor/switcher.c`): cairo card with the MRU window list, current
+  target highlighted, shown while Alt is held and hidden on Alt release or a
+  click. No layer-shell/client dependency; it uses the same CPU-buffer path as
+  titlebars, so it works above all windows and fullscreen.
+- Uses the configured JetBrains Mono font/size; layout adapts to the number of
+  windows (up to 8).
+- Verified over RFB with two windows (highlight follows Alt+Tab, hides on
+  release).
+
 ## 0.14.0 — 2026-12-13
 
 - **System tray (StatusNotifier/SNI)** in its own module (`lib/reich_tray.py`):
