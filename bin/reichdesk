@@ -63,7 +63,7 @@ EOF
     sway -c "$CONF" -d >"$SWAY_LOG" 2>&1 &
     echo $! > "$SWAY_PID"
     sleep 3
-    wayvnc 127.0.0.1 "$PORT" >"$VNC_LOG" 2>&1 &
+    wayvnc -r 127.0.0.1 "$PORT" >"$VNC_LOG" 2>&1 &
     echo $! > "$VNC_PID"
     sleep 2
 
