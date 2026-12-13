@@ -13,7 +13,7 @@ starts **headless**:
 ```
 apps (foot, GTK/Qt, ...)
         │
-   Wayland compositor  (Weston VNC backend today, our wlroots compositor next)
+   Wayland compositor  (sway/wlroots today, our `reich-comp` next)
         │  framebuffer + input
      VNC :5900  ──>  websocket bridge  ──>  noVNC inside the ReichArch app
 ```
@@ -23,22 +23,24 @@ native Android-surface backend later.
 
 ## Current state
 
-- Weston 15 with the **VNC backend** (`neatvnc`) runs headless on
-  `127.0.0.1:5900` with the pixman renderer. Verified listener + Wayland socket.
-- `foot`, `grim` and the rest of the Wayland userland can be installed from
-  the Arch repos.
-- Next: noVNC + a tiny websocket proxy inside the app, then a Desktop tab.
+- **sway 1.12** runs headless (`WLR_BACKENDS=headless`, pixman) at 1280x800
+  with `foot`, and **wayvnc 0.10** serves it on `127.0.0.1:5900`
+  (security type None, Raw encoding — no TLS/password on localhost).
+- The ReichArch Android app has a native **Java RFB viewer**
+  (`DesktopActivity` + `SurfaceView`); tapping 🖥 opens the live desktop.
+- Verified: RFB frame (sway + foot) and the SurfaceView posting frames at
+  ~30 fps. A stdlib websocket proxy + noVNC remains as a browser fallback.
 
 ## Usage (on the device)
 
 ```sh
-reichdesk start          # headless weston + VNC on 127.0.0.1:5900
+reichdesk start          # headless sway + wayvnc on 127.0.0.1:5900
 reichdesk status
 reichdesk stop
 ```
 
-Connect with any VNC client to `127.0.0.1:5900` (no TLS, localhost only) until
-the in-app viewer lands.
+Then tap 🖥 in the ReichArch app. Any VNC client can also connect to
+`127.0.0.1:5900` (no TLS, localhost only).
 
 ## Roadmap
 

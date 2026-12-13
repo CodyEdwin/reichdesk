@@ -31,12 +31,15 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.2.0 — switched to headless sway + wayvnc (None auth, Raw), native Java
+  RFB viewer in the app (`DesktopActivity`), verified live desktop.
 - 0.1.0 — Weston VNC backend verified headless on `127.0.0.1:5900`; project
   split out of ReichArch; start/stop scripts; phase plan.
 
 ## Roadmap
 
-1. In-app viewer: noVNC assets, stdlib websocket↔TCP proxy, Desktop tab.
+1. ~~In-app viewer~~ — native Java RFB client shipped; noVNC websocket proxy
+   kept as a fallback.
 2. `reich-comp`: wlroots headless compositor with a screencopy stream.
 3. `reich-shell`: panel/launcher/workspaces on `wlr-layer-shell`.
 4. Native Android surface backend, if feasible without display conflicts.

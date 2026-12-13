@@ -1,60 +1,70 @@
 #!/bin/sh
-# reichdesk — start/stop the headless Wayland desktop (Weston VNC backend).
+# reichdesk — headless Wayland desktop (sway + wayvnc on 127.0.0.1:5900).
 # Runs inside the ReichArch chroot as the desktop user.
 set -u
 RUNTIME=${XDG_RUNTIME_DIR:-$HOME/.run}
 export XDG_RUNTIME_DIR="$RUNTIME"
-LOG=${REICHDESK_LOG:-/tmp/reichdesk.log}
-PIDFILE=$RUNTIME/reichdesk.pid
-SOCKET=wayland-1
+CONF=${REICHDESK_CONF:-$HOME/.config/reichdesk/sway.conf}
+SWAY_PID=$RUNTIME/reichdesk-sway.pid
+VNC_PID=$RUNTIME/reichdesk-vnc.pid
+SWAY_LOG=${REICHDESK_SWAY_LOG:-/tmp/reichdesk-sway.log}
+VNC_LOG=${REICHDESK_VNC_LOG:-/tmp/reichdesk-wayvnc.log}
 PORT=5900
+SOCKET=wayland-1
+
+stop() {
+    if [ -f "$VNC_PID" ]; then kill "$(cat "$VNC_PID")" 2>/dev/null || true; fi
+    if [ -f "$SWAY_PID" ]; then kill "$(cat "$SWAY_PID")" 2>/dev/null || true; fi
+    pkill -x wayvnc 2>/dev/null || true
+    pkill -x sway 2>/dev/null || true
+    rm -f "$VNC_PID" "$SWAY_PID" "$RUNTIME/$SOCKET" "$RUNTIME/$SOCKET.lock" "$RUNTIME/reichdesk.pid" 2>/dev/null || true
+    echo "reichdesk: stopped"
+}
 
 start() {
-    mkdir -p "$RUNTIME" 2>/dev/null || true
+    mkdir -p "$RUNTIME" "$(dirname "$CONF")" 2>/dev/null || true
     chmod 700 "$RUNTIME" 2>/dev/null || true
-    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then
-        echo "reichdesk: already running (pid $(cat "$PIDFILE"))"
+    if [ -f "$VNC_PID" ] && kill -0 "$(cat "$VNC_PID" 2>/dev/null)" 2>/dev/null; then
+        echo "reichdesk: already running"
         return 0
     fi
-    rm -f "$PIDFILE" "$RUNTIME/$SOCKET" "$RUNTIME/$SOCKET.lock" 2>/dev/null || true
-    weston -B vnc --renderer=pixman \
-        --address=127.0.0.1 --port="$PORT" \
-        --disable-transport-layer-security \
-        --width=1280 --height=800 --socket="$SOCKET" --idle-time=0 \
-        >"$LOG" 2>&1 &
-    echo $! > "$PIDFILE"
+    stop >/dev/null 2>&1 || true
+
+    [ -f "$CONF" ] || cat > "$CONF" <<'EOF'
+# ReichArch desktop session
+output HEADLESS-1 resolution 1280x800
+# a terminal so the desktop is never empty
+exec foot
+EOF
+
+    export WLR_BACKENDS=headless
+    export WLR_RENDERER=pixman
+    export WLR_HEADLESS_OUTPUTS=1
+    export WLR_LIBINPUT_NO_DEVICES=1
+    export LIBSEAT_BACKEND=builtin
+    export WAYLAND_DISPLAY="$SOCKET"
+
+    sway -c "$CONF" -d >"$SWAY_LOG" 2>&1 &
+    echo $! > "$SWAY_PID"
+    sleep 3
+    wayvnc 127.0.0.1 "$PORT" >"$VNC_LOG" 2>&1 &
+    echo $! > "$VNC_PID"
     sleep 2
-    if command -v reichdesk-ws >/dev/null 2>&1; then
-        reichdesk-ws start >/dev/null 2>&1 || true
-    fi
-    if kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
-        echo "reichdesk: weston on 127.0.0.1:$PORT (pid $(cat "$PIDFILE"))"
-        echo "reichdesk: viewer http://127.0.0.1:6080/vnc.html"
+
+    if kill -0 "$(cat "$SWAY_PID")" 2>/dev/null && \
+       kill -0 "$(cat "$VNC_PID")" 2>/dev/null; then
+        echo "reichdesk: sway + wayvnc on 127.0.0.1:$PORT"
+        echo "  wayland: $SOCKET"
     else
-        echo "reichdesk: failed to start (see $LOG)" >&2
+        echo "reichdesk: failed to start (see $SWAY_LOG and $VNC_LOG)" >&2
         return 1
     fi
 }
 
-stop() {
-    if [ -f "$PIDFILE" ]; then
-        kill "$(cat "$PIDFILE")" 2>/dev/null || true
-    fi
-    pkill -f "weston.*-B vnc" 2>/dev/null || true
-    if command -v reichdesk-ws >/dev/null 2>&1; then
-        reichdesk-ws stop >/dev/null 2>&1 || true
-    fi
-    rm -f "$PIDFILE"
-    echo "reichdesk: stopped"
-}
-
 status() {
-    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
-        echo "reichdesk: running (pid $(cat "$PIDFILE"), 127.0.0.1:$PORT)"
+    if [ -f "$VNC_PID" ] && kill -0 "$(cat "$VNC_PID" 2>/dev/null)" 2>/dev/null; then
+        echo "reichdesk: running (pid $(cat "$VNC_PID"), 127.0.0.1:$PORT)"
         ss -ltn 2>/dev/null | grep -q ":$PORT " && echo "  vnc: listening"
-        if command -v reichdesk-ws >/dev/null 2>&1; then
-            reichdesk-ws status | sed 's/^/  /'
-        fi
     else
         echo "reichdesk: stopped"
     fi
