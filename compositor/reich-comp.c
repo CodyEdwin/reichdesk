@@ -50,6 +50,8 @@
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/xwayland.h>
+
+#include "decor.h"
 #include <wlr/util/log.h>
 
 #define OUTPUT_W 1280
@@ -105,6 +107,8 @@ struct server {
     struct wl_list ipc_clients;
     struct grab grab;
     bool consumed_keys[256];
+    struct view *last_title_view;
+    uint32_t last_title_ms;
     struct wlr_scene_output *scene_output;
     struct wlr_output *output;
     struct wl_event_loop *event_loop;
@@ -202,6 +206,8 @@ struct layer_view {
 struct x11_view {
     struct view v;
     struct wlr_xwayland_surface *xsurface;
+    struct wlr_scene_tree *content;
+    struct decor *decor;
     struct wlr_scene_surface *scene_surface;
     struct wl_listener associate;
     struct wl_listener dissociate;
@@ -318,15 +324,48 @@ static void view_sync(struct server *s) {
     }
 }
 
+static bool view_is_decorated(struct view *v) {
+    if (v->kind != VIEW_X11) {
+        return false;
+    }
+    struct x11_view *xv = v->impl;
+    return xv->xsurface != NULL && !xv->xsurface->override_redirect &&
+           xv->decor != NULL;
+}
+
 static void view_apply(struct view *v) {
     wlr_scene_node_set_position(&v->tree->node, v->x, v->y);
     if (v->kind == VIEW_XDG) {
         struct xdg_view *xv = v->impl;
         wlr_xdg_toplevel_set_size(xv->xdg->toplevel, v->w, v->h);
-    } else {
-        struct x11_view *xv = v->impl;
-        wlr_xwayland_surface_configure(xv->xsurface, v->x, v->y, v->w, v->h);
+        return;
     }
+
+    struct x11_view *xv = v->impl;
+    struct wlr_xwayland_surface *xs = xv->xsurface;
+    if (xs->override_redirect) {
+        wlr_scene_node_set_position(&xv->content->node, 0, 0);
+        if (xv->decor != NULL) {
+            wlr_scene_node_set_enabled(&decor_tree(xv->decor)->node, false);
+        }
+        wlr_xwayland_surface_configure(xs, v->x, v->y, v->w, v->h);
+        return;
+    }
+
+    if (xv->decor == NULL) {
+        wlr_scene_node_set_position(&xv->content->node, 0, 0);
+        wlr_xwayland_surface_configure(xs, v->x, v->y, v->w, v->h);
+        return;
+    }
+    wlr_scene_node_set_position(&xv->content->node, 0, DECOR_HEIGHT);
+    wlr_scene_node_set_enabled(&decor_tree(xv->decor)->node, true);
+    decor_set_size(xv->decor, v->w);
+    int content_h = v->h - DECOR_HEIGHT;
+    if (content_h < 1) {
+        content_h = 1;
+    }
+    wlr_xwayland_surface_configure(xs, v->x, v->y + DECOR_HEIGHT, v->w,
+                                   content_h);
 }
 
 static void view_set_geometry(struct view *v, int x, int y, int w, int h) {
@@ -350,6 +389,7 @@ static void view_set_active(struct view *v, bool active) {
     } else {
         struct x11_view *xv = v->impl;
         wlr_xwayland_surface_activate(xv->xsurface, active);
+        decor_set_focused(xv->decor, active);
     }
 }
 
@@ -427,6 +467,9 @@ static void view_unregister(struct view *v) {
         wl_list_remove(&v->order_link);
         v->order_link.prev = NULL;
         v->order_link.next = NULL;
+    }
+    if (s->last_title_view == v) {
+        s->last_title_view = NULL;
     }
     ipc_broadcast(s);
     if (was_focused) {
@@ -1194,6 +1237,10 @@ static void x11_view_map(struct wl_listener *listener, void *data) {
         v->w = xs->width > 0 ? xs->width : 1;
         v->h = xs->height > 0 ? xs->height : 1;
         wlr_scene_node_set_position(&v->tree->node, v->x, v->y);
+        wlr_scene_node_set_position(&view->content->node, 0, 0);
+        if (view->decor != NULL) {
+            wlr_scene_node_set_enabled(&decor_tree(view->decor)->node, false);
+        }
         wlr_scene_node_set_enabled(&v->tree->node, true);
         wlr_log(WLR_INFO, "mapped x11 popup class=%s at %d,%d %dx%d",
                 xs->class ? xs->class : "?", v->x, v->y, v->w, v->h);
@@ -1202,7 +1249,8 @@ static void x11_view_map(struct wl_listener *listener, void *data) {
 
     struct wlr_box wa = workarea(server);
     int w = xs->width > 0 ? xs->width : WINDOW_W;
-    int h = xs->height > 0 ? xs->height : WINDOW_H;
+    int decor_h = view->decor != NULL ? DECOR_HEIGHT : 0;
+    int h = (xs->height > 0 ? xs->height : WINDOW_H) + decor_h;
     if (w > wa.width) {
         w = wa.width;
     }
@@ -1211,6 +1259,12 @@ static void x11_view_map(struct wl_listener *listener, void *data) {
     }
     int x = wa.x + (wa.width - w) / 2;
     int y = wa.y + (wa.height - h) / 2;
+    if (view->decor != NULL) {
+        decor_set_title(view->decor, xs->title != NULL ? xs->title
+                                                      : (xs->class != NULL
+                                                             ? xs->class
+                                                             : "Window"));
+    }
     view_set_geometry(v, x, y, w, h);
     view_register(v);
     view_sync(server);
@@ -1245,7 +1299,7 @@ static void x11_view_associate(struct wl_listener *listener, void *data) {
         return;
     }
     view->v.surface = xs->surface;
-    view->scene_surface = wlr_scene_surface_create(view->v.tree, xs->surface);
+    view->scene_surface = wlr_scene_surface_create(view->content, xs->surface);
     if (view->scene_surface == NULL) {
         return;
     }
@@ -1310,6 +1364,13 @@ static void x11_view_request_activate(struct wl_listener *listener,
 
 static void x11_view_title(struct wl_listener *listener, void *data) {
     struct x11_view *view = wl_container_of(listener, view, set_title);
+    struct wlr_xwayland_surface *xs = view->xsurface;
+    if (view->decor != NULL) {
+        decor_set_title(view->decor, xs->title != NULL ? xs->title
+                                                      : (xs->class != NULL
+                                                             ? xs->class
+                                                             : "Window"));
+    }
     ipc_broadcast(view->v.server);
 }
 
@@ -1389,6 +1450,14 @@ static void x11_view_destroy(struct wl_listener *listener, void *data) {
     wl_list_remove(&view->request_resize.link);
     wl_list_remove(&view->destroy.link);
     wl_list_remove(&view->set_title.link);
+    if (view->decor != NULL) {
+        decor_destroy(view->decor);
+        view->decor = NULL;
+    }
+    if (view->content != NULL) {
+        wlr_scene_node_destroy(&view->content->node);
+        view->content = NULL;
+    }
     wlr_scene_node_destroy(&view->v.tree->node);
     free(view);
 }
@@ -1414,6 +1483,13 @@ static void server_new_xwayland_surface(struct wl_listener *listener,
         free(view);
         return;
     }
+    view->content = wlr_scene_tree_create(view->v.tree);
+    if (view->content == NULL) {
+        wlr_scene_node_destroy(&view->v.tree->node);
+        free(view);
+        return;
+    }
+    view->decor = decor_create(view->v.tree, WINDOW_W);
     view->associate.notify = x11_view_associate;
     view->dissociate.notify = x11_view_dissociate;
     view->destroy.notify = x11_view_destroy;
@@ -1542,7 +1618,35 @@ static void grab_motion(struct server *server) {
     int dx = (int)(server->cursor->x - g->cx);
     int dy = (int)(server->cursor->y - g->cy);
     if (g->move) {
-        view_set_geometry(g->view, g->sx + dx, g->sy + dy, g->sw, g->sh);
+        struct wlr_box box;
+        wlr_output_layout_get_box(server->output_layout, NULL, &box);
+        int x = g->sx + dx;
+        int y = g->sy + dy;
+        /* Keep enough of the frame reachable and the titlebar on-screen, so a
+         * window cannot be dragged somewhere it can never be grabbed again. */
+        int min_x = box.x - g->sw + 120;
+        int max_x = box.x + box.width - 120;
+        if (min_x > max_x) {
+            min_x = max_x;
+        }
+        if (x < min_x) {
+            x = min_x;
+        }
+        if (x > max_x) {
+            x = max_x;
+        }
+        int min_y = box.y;
+        int max_y = box.y + box.height - DECOR_HEIGHT;
+        if (max_y < min_y) {
+            max_y = min_y;
+        }
+        if (y < min_y) {
+            y = min_y;
+        }
+        if (y > max_y) {
+            y = max_y;
+        }
+        view_set_geometry(g->view, x, y, g->sw, g->sh);
         return;
     }
     int x = g->sx, y = g->sy, w = g->sw, h = g->sh;
@@ -1629,6 +1733,43 @@ static void cursor_button(struct wl_listener *listener, void *data) {
             &server->scene->tree.node, server->cursor->x, server->cursor->y,
             &rx, &ry);
         struct view *v = view_at_node(server, node);
+        if (v != NULL && view_is_decorated(v) &&
+            server->cursor->y >= v->y &&
+            server->cursor->y < v->y + DECOR_HEIGHT) {
+            struct x11_view *xv = v->impl;
+            double lx = server->cursor->x - v->x;
+            double ly = server->cursor->y - v->y;
+            enum decor_button button =
+                decor_button_at(xv->decor, lx, ly);
+            if (button == DECOR_BUTTON_CLOSE) {
+                view_close(v);
+            } else if (button == DECOR_BUTTON_MAXIMIZE) {
+                if (v->maximized) {
+                    view_restore(v);
+                } else {
+                    view_maximize(v);
+                }
+            } else if (button == DECOR_BUTTON_MINIMIZE) {
+                view_minimize(v);
+            } else {
+                if (server->last_title_view == v &&
+                    event->time_msec - server->last_title_ms < 400) {
+                    if (v->maximized) {
+                        view_restore(v);
+                    } else {
+                        view_maximize(v);
+                    }
+                    server->last_title_view = NULL;
+                } else {
+                    server->last_title_view = v;
+                    server->last_title_ms = event->time_msec;
+                    view_focus(v);
+                    start_move(v);
+                }
+            }
+            wlr_seat_pointer_notify_frame(server->seat);
+            return;
+        }
         if (v != NULL) {
             view_focus(v);
         }

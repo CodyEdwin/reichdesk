@@ -1,5 +1,5 @@
 CC ?= cc
-PKGS := wlroots-0.20 wayland-server xkbcommon
+PKGS := wlroots-0.20 wayland-server xkbcommon cairo
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter
 CFLAGS += $(shell pkg-config --cflags $(PKGS)) -DWLR_USE_UNSTABLE -Ibuild
 LDLIBS := $(shell pkg-config --libs $(PKGS)) -lm
@@ -43,8 +43,8 @@ build/xdg-output-unstable-v1-protocol.h: $(OUTPUT_XML) | build
 	wayland-scanner server-header $< $@
 	wayland-scanner private-code $< build/xdg-output-unstable-v1-protocol.c
 
-reich-comp: reich-comp.c $(GEN_H) $(GEN_C)
-	$(CC) $(CFLAGS) -o $@ reich-comp.c $(GEN_C) $(LDLIBS)
+reich-comp: reich-comp.c decor.c decor.h $(GEN_H) $(GEN_C)
+	$(CC) $(CFLAGS) -o $@ reich-comp.c decor.c $(GEN_C) $(LDLIBS)
 
 build/xdg-shell-client-protocol.h: $(XDG_XML) | build
 	wayland-scanner client-header $< $@

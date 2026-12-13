@@ -19,11 +19,11 @@ from gi.repository import Gdk, GLib, Gtk, Gtk4LayerShell as LayerShell, Pango
 
 CSS = """
 window { background-color: #101720; }
-label { color: #d7dde5; font-family: monospace; font-size: 11px; }
+label { color: #d7dde5; font-family: "JetBrainsMono Nerd Font", monospace; font-size: 11px; }
 button {
     background: transparent; border: none; border-radius: 4px;
     padding: 0 8px; color: #7b8794;
-    font-family: monospace; font-size: 11px;
+    font-family: "JetBrainsMono Nerd Font", monospace; font-size: 11px;
 }
 button:hover { background-color: #1b2735; color: #d7dde5; }
 button.focused { background-color: #1793d1; color: #04121c; font-weight: bold; }

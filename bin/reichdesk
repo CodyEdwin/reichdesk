@@ -61,7 +61,7 @@ bar {
     position top
     height 26
     status_command /usr/local/bin/reichdesk-status
-    font pango:monospace 9
+    font pango:JetBrains Mono Nerd Font 9
     colors {
         background #101720
         statusline #d7dde5

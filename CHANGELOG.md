@@ -1,5 +1,22 @@
 # Changelog — reichdesk
 
+## 0.11.0 — 2026-12-13
+
+- **Server-side titlebars for X11 windows** (`compositor/decor.c/.h`):
+  cairo-rendered JetBrains Mono title text, minimize/maximize/close glyphs,
+  focused/unfocused colors, drag to move, double-click to maximize/restore.
+  The content tree is offset below the 26 px titlebar and window geometry now
+  includes it; maximize/snap/nap keep the content sized correctly.
+- **Window clamping**: titlebar drags keep ≥120 px of the frame visible and the
+  titlebar on-screen, so a window cannot be lost off-screen.
+- **Font policy**: the desktop uses **JetBrains Mono Nerd Font** everywhere —
+  compositor titlebars (cairo), panel/launcher CSS, and the swaybar default.
+  The future settings app will own user customization. The font is installed
+  into the rootfs fontconfig tree.
+- Build: `decor.c` links cairo; `make` now needs `cairo` pkg-config.
+- Verified over RFB: titlebar rendering, minimize/maximize/close buttons,
+  double-click maximize/restore, titlebar dragging, off-screen clamp.
+
 ## 0.10.1 — 2026-12-13
 
 - xdg maximize/minimize requests follow the client's requested state

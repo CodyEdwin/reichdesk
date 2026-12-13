@@ -58,6 +58,12 @@ REICHDESK_COMPOSITOR=reich-comp reichdesk restart   # preview our compositor
 Then tap 🖥 in the ReichArch app. Any VNC client can also connect to
 `127.0.0.1:5900` (no TLS, localhost only).
 
+## Fonts
+
+The desktop uses **JetBrains Mono Nerd Font** everywhere: window titlebars,
+panel, launcher, and the swaybar. The future settings app will expose font
+customization; until then the family is fixed.
+
 ## Window manager shortcuts (reich-comp)
 
 | Keys | Action |
@@ -77,7 +83,7 @@ Then tap 🖥 in the ReichArch app. Any VNC client can also connect to
 
 ```sh
 cd compositor
-make            # reich-comp (needs wlroots-0.20, wayland-server, xkbcommon)
+make            # reich-comp (wlroots-0.20, wayland-server, xkbcommon, cairo)
 make tests      # input-test, a tiny xdg-shell key/pointer event logger
 sudo make install
 ```

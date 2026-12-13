@@ -27,7 +27,7 @@ entry {
 list { background: transparent; }
 row { padding: 7px 10px; border-radius: 6px; }
 row:selected { background-color: #1793d1; color: #04121c; }
-label { color: #d7dde5; font-family: monospace; font-size: 13px; }
+label { color: #d7dde5; font-family: "JetBrainsMono Nerd Font", monospace; font-size: 13px; }
 label.dim { color: #7b8794; font-size: 11px; }
 """
 

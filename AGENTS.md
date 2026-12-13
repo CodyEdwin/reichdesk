@@ -34,12 +34,14 @@ bin/reichdesk           start/stop/status wrapper
 scripts/start-desktop.sh
 scripts/stop-desktop.sh
 viewer/                 noVNC assets + websocket proxy (stdlib)
-compositor/             reich-comp (wlroots), input-test, comp-harness.sh
+compositor/             reich-comp (wlroots), decor.c/.h, input-test, comp-harness.sh
 shell/                  reich-shell (layer-shell client) — phase 3
 ```
 
 ## History
 
+- 0.11.0 — X11 server-side titlebars (decor.c: cairo, JetBrains Mono, buttons,
+  drag, double-click, clamp); desktop font policy JetBrains Mono Nerd Font.
 - 0.10.1 — xdg state-aware maximize/minimize; X11 maximize toggle; documented
   that X11 windows have no server-side decorations yet (next milestone).
 - 0.10.0 — correctness pass: panel-aligned workarea, panel clicks keep app
@@ -86,6 +88,12 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 Tag `vX.Y.Z`, keep `CHANGELOG.md` current, and sync the integration bits into
 `ReichArch` (app assets/Java).
+
+## Font policy
+
+- Desktop UI (compositor titlebars, panel, launcher, swaybar) uses
+  **JetBrains Mono Nerd Font**. The settings app will own customization later;
+  do not scatter arbitrary font families in components.
 
 ## Language policy
 
