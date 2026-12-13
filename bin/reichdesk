@@ -3,6 +3,7 @@
 # Runs inside the ReichArch chroot as the desktop user.
 set -u
 RUNTIME=${XDG_RUNTIME_DIR:-$HOME/.run}
+export XDG_RUNTIME_DIR="$RUNTIME"
 LOG=${REICHDESK_LOG:-/tmp/reichdesk.log}
 PIDFILE=$RUNTIME/reichdesk.pid
 SOCKET=wayland-1
