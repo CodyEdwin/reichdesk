@@ -52,6 +52,7 @@
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_virtual_keyboard_v1.h>
 #include <wlr/types/wlr_virtual_pointer_v1.h>
+#include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/types/wlr_xcursor_manager.h>
 #include <wlr/types/wlr_xdg_shell.h>
@@ -162,6 +163,8 @@ struct server {
     struct wl_listener new_output;
     struct wl_listener new_xdg_toplevel;
     struct wl_listener new_xdg_popup;
+    struct wlr_xdg_decoration_manager_v1 *xdg_decoration;
+    struct wl_listener new_xdg_decoration;
     struct wl_listener new_layer_surface;
     struct wl_listener new_xwayland_surface;
     struct wl_listener xwayland_ready;
@@ -213,6 +216,10 @@ struct view {
     void *impl;
     struct wlr_surface *surface;
     struct wlr_scene_tree *tree;
+    /* Opaque window background: clients may round their surface to character
+     * cells (foot) or keep a rounded/transparent margin; this fills the gap
+     * with the theme colour and keeps the whole window hit-testable. */
+    struct wlr_scene_rect *bg;
     int x, y, w, h;
     int rx, ry, rw, rh;
     int workspace;
@@ -234,6 +241,16 @@ struct view {
 struct xdg_view {
     struct view v;
     struct wlr_xdg_surface *xdg;
+    /* Scene subtree holding the client surface. Offset down by DECOR_HEIGHT
+     * when the compositor draws a titlebar; popups are parented here too so
+     * they move with the content. */
+    struct wlr_scene_tree *content;
+    struct decor *decor;
+    struct wlr_xdg_toplevel_decoration_v1 *decoration;
+    bool decoration_listening;
+    bool decoration_applied;
+    struct wl_listener decoration_request_mode;
+    struct wl_listener decoration_destroy;
     struct wl_event_source *configure_idle;
     struct wl_listener map;
     struct wl_listener unmap;
@@ -289,6 +306,7 @@ static void focus_surface(struct server *server, struct wlr_surface *surface);
 static uint32_t resize_edges_at(struct server *s, struct view *v);
 static void ipc_broadcast(struct server *server);
 static void view_set_fullscreen(struct view *v, bool on);
+static void xdg_apply_decoration(struct xdg_view *view);
 static void view_identity(struct view *v, char *app, size_t app_size,
                           char *title, size_t title_size);
 
@@ -301,6 +319,9 @@ static int reload_ui(int signal_number, void *data) {
     wl_list_for_each(v, &server->views, link) {
         if (v->kind == VIEW_X11) {
             struct x11_view *xv = v->impl;
+            decor_refresh(xv->decor);
+        } else {
+            struct xdg_view *xv = v->impl;
             decor_refresh(xv->decor);
         }
     }
@@ -400,6 +421,11 @@ static struct wlr_box workarea(struct server *s) {
     return box;
 }
 
+static void view_create_bg(struct view *v) {
+    static const float color[4] = {0.043f, 0.016f, 0.063f, 1.0f};
+    v->bg = wlr_scene_rect_create(v->tree, 1, 1, color);
+}
+
 static void view_sync(struct server *s) {
     struct view *v;
     wl_list_for_each(v, &s->views, link) {
@@ -410,8 +436,9 @@ static void view_sync(struct server *s) {
 }
 
 static bool view_is_decorated(struct view *v) {
-    if (v->kind != VIEW_X11) {
-        return false;
+    if (v->kind == VIEW_XDG) {
+        struct xdg_view *xv = v->impl;
+        return xv->decor != NULL;
     }
     struct x11_view *xv = v->impl;
     return xv->xsurface != NULL && !xv->xsurface->override_redirect &&
@@ -420,9 +447,32 @@ static bool view_is_decorated(struct view *v) {
 
 static void view_apply(struct view *v) {
     wlr_scene_node_set_position(&v->tree->node, v->x, v->y);
+    if (v->bg != NULL) {
+        wlr_scene_node_set_position(&v->bg->node, 0, 0);
+        wlr_scene_rect_set_size(v->bg, v->w, v->h);
+    }
     if (v->kind == VIEW_XDG) {
         struct xdg_view *xv = v->impl;
-        wlr_xdg_toplevel_set_size(xv->xdg->toplevel, v->w, v->h);
+        if (xv->content == NULL) {
+            return;
+        }
+        if (xv->decor != NULL && !v->fullscreen) {
+            wlr_scene_node_set_enabled(&decor_tree(xv->decor)->node, true);
+            decor_set_size(xv->decor, v->w);
+            wlr_scene_node_set_position(&xv->content->node, 0, DECOR_HEIGHT);
+            int content_h = v->h - DECOR_HEIGHT;
+            if (content_h < 1) {
+                content_h = 1;
+            }
+            wlr_xdg_toplevel_set_size(xv->xdg->toplevel, v->w, content_h);
+        } else {
+            if (xv->decor != NULL) {
+                wlr_scene_node_set_enabled(&decor_tree(xv->decor)->node,
+                                           false);
+            }
+            wlr_scene_node_set_position(&xv->content->node, 0, 0);
+            wlr_xdg_toplevel_set_size(xv->xdg->toplevel, v->w, v->h);
+        }
         return;
     }
 
@@ -484,6 +534,7 @@ static void view_set_active(struct view *v, bool active) {
     if (v->kind == VIEW_XDG) {
         struct xdg_view *xv = v->impl;
         wlr_xdg_toplevel_set_activated(xv->xdg->toplevel, active);
+        decor_set_focused(xv->decor, active);
     } else {
         struct x11_view *xv = v->impl;
         wlr_xwayland_surface_activate(xv->xsurface, active);
@@ -1306,6 +1357,12 @@ static struct wlr_scene_tree *tree_for_surface(struct server *s,
     struct view *v;
     wl_list_for_each(v, &s->views, link) {
         if (v->surface == surface) {
+            if (v->kind == VIEW_XDG) {
+                struct xdg_view *xv = v->impl;
+                if (xv->content != NULL) {
+                    return xv->content;
+                }
+            }
             return v->tree;
         }
     }
@@ -1475,9 +1532,52 @@ static void server_new_xdg_popup(struct wl_listener *listener, void *data) {
 static void xdg_configure_idle(void *data) {
     struct xdg_view *view = data;
     view->configure_idle = NULL;
-    wlr_xdg_toplevel_set_size(view->xdg->toplevel, WINDOW_W, WINDOW_H);
+    xdg_apply_decoration(view);
+    int h = WINDOW_H;
+    if (view->decor != NULL) {
+        h -= DECOR_HEIGHT;
+        if (h < 80) {
+            h = 80;
+        }
+    }
+    wlr_xdg_toplevel_set_size(view->xdg->toplevel, WINDOW_W, h);
     wlr_log(WLR_INFO, "configured xdg app_id=%s",
             view->xdg->toplevel->app_id ? view->xdg->toplevel->app_id : "?");
+}
+
+static void xdg_view_ensure_decor(struct xdg_view *view, int width) {
+    if (view->decor != NULL) {
+        return;
+    }
+    view->decor = decor_create(view->v.tree, width > 0 ? width : WINDOW_W);
+    if (view->decor == NULL) {
+        return;
+    }
+    const char *t = view->xdg->toplevel->title;
+    const char *a = view->xdg->toplevel->app_id;
+    decor_set_title(view->decor,
+                    t != NULL ? t : (a != NULL ? a : "Window"));
+    if (view->v.mapped) {
+        view_set_geometry(&view->v, view->v.x, view->v.y, view->v.w,
+                          view->v.h);
+    }
+}
+
+/* The client usually creates its decoration object before the xdg surface's
+ * first commit. wlroots rejects configure scheduling until that commit has
+ * initialized the surface, so apply the mode from the configure idle / map
+ * instead of the decoration handler. */
+static void xdg_apply_decoration(struct xdg_view *view) {
+    if (view->decoration == NULL || !view->xdg->initialized) {
+        return;
+    }
+    if (!view->decoration_applied) {
+        wlr_xdg_toplevel_decoration_v1_set_mode(
+            view->decoration,
+            WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+        view->decoration_applied = true;
+    }
+    xdg_view_ensure_decor(view, view->v.w > 0 ? view->v.w : WINDOW_W);
 }
 
 static void xdg_view_map(struct wl_listener *listener, void *data) {
@@ -1489,6 +1589,10 @@ static void xdg_view_map(struct wl_listener *listener, void *data) {
     struct wlr_box wa = workarea(v->server);
     int w = WINDOW_W < wa.width ? WINDOW_W : wa.width;
     int h = WINDOW_H < wa.height ? WINDOW_H : wa.height;
+    xdg_apply_decoration(view);
+    if (view->decor != NULL) {
+        decor_set_focused(view->decor, true);
+    }
     int x = wa.x + (wa.width - w) / 2;
     int y = wa.y + (wa.height - h) / 2;
     view_set_geometry(v, x, y, w, h);
@@ -1500,6 +1604,9 @@ static void xdg_view_map(struct wl_listener *listener, void *data) {
 
 static void xdg_view_title(struct wl_listener *listener, void *data) {
     struct xdg_view *view = wl_container_of(listener, view, set_title);
+    const char *t = view->xdg->toplevel->title;
+    const char *a = view->xdg->toplevel->app_id;
+    decor_set_title(view->decor, t != NULL ? t : (a != NULL ? a : "Window"));
     ipc_broadcast(view->v.server);
 }
 
@@ -1608,7 +1715,61 @@ static void xdg_view_destroy(struct wl_listener *listener, void *data) {
     wl_list_remove(&view->unmap.link);
     wl_list_remove(&view->destroy.link);
     xdg_remove_toplevel_listeners(view);
+    if (view->decoration_listening) {
+        wl_list_remove(&view->decoration_request_mode.link);
+        wl_list_remove(&view->decoration_destroy.link);
+        view->decoration_listening = false;
+    }
+    decor_destroy(view->decor);
+    view->decor = NULL;
     free(view);
+}
+
+static void xdg_decoration_request_mode(struct wl_listener *listener,
+                                        void *data) {
+    (void)data;
+    struct xdg_view *view =
+        wl_container_of(listener, view, decoration_request_mode);
+    /* Always force our themed titlebar, regardless of what the client asks. */
+    if (view->decoration != NULL && view->xdg->initialized) {
+        wlr_xdg_toplevel_decoration_v1_set_mode(
+            view->decoration,
+            WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+    }
+}
+
+static void xdg_decoration_destroy(struct wl_listener *listener, void *data) {
+    (void)data;
+    struct xdg_view *view =
+        wl_container_of(listener, view, decoration_destroy);
+    if (view->decoration_listening) {
+        wl_list_remove(&view->decoration_request_mode.link);
+        wl_list_remove(&view->decoration_destroy.link);
+        view->decoration_listening = false;
+    }
+    view->decoration = NULL;
+}
+
+static void server_new_xdg_decoration(struct wl_listener *listener,
+                                      void *data) {
+    struct server *server =
+        wl_container_of(listener, server, new_xdg_decoration);
+    (void)server;
+    struct wlr_xdg_toplevel_decoration_v1 *dec = data;
+    struct xdg_view *view = dec->toplevel->base->data;
+    if (view == NULL) {
+        return;
+    }
+    view->decoration = dec;
+    view->decoration_request_mode.notify = xdg_decoration_request_mode;
+    view->decoration_destroy.notify = xdg_decoration_destroy;
+    wl_signal_add(&dec->events.request_mode,
+                  &view->decoration_request_mode);
+    wl_signal_add(&dec->events.destroy, &view->decoration_destroy);
+    view->decoration_listening = true;
+    xdg_apply_decoration(view);
+    wlr_log(WLR_INFO, "decoration requested app_id=%s",
+            dec->toplevel->app_id != NULL ? dec->toplevel->app_id : "?");
 }
 
 static void server_new_xdg_toplevel(struct wl_listener *listener, void *data) {
@@ -1626,11 +1787,26 @@ static void server_new_xdg_toplevel(struct wl_listener *listener, void *data) {
     view->v.id = server->next_view_id++;
     view->v.workspace = server->workspace;
     view->xdg = xdg;
-    view->v.tree = wlr_scene_xdg_surface_create(server->xdg_tree, xdg);
+    view->v.tree = wlr_scene_tree_create(server->xdg_tree);
     if (view->v.tree == NULL) {
         free(view);
         return;
     }
+    view_create_bg(&view->v);
+    view->content = wlr_scene_tree_create(view->v.tree);
+    if (view->content == NULL) {
+        wlr_scene_node_destroy(&view->v.tree->node);
+        free(view);
+        return;
+    }
+    if (wlr_scene_xdg_surface_create(view->content, xdg) == NULL) {
+        wlr_scene_node_destroy(&view->v.tree->node);
+        free(view);
+        return;
+    }
+    /* Keep the surface + decorations invisible until the toplevel maps. */
+    wlr_scene_node_set_enabled(&view->v.tree->node, false);
+    xdg->data = view;
 
     view->map.notify = xdg_view_map;
     view->unmap.notify = xdg_view_unmap;
@@ -2051,6 +2227,9 @@ static void server_new_xwayland_surface(struct wl_listener *listener,
     if (view->v.tree == NULL) {
         free(view);
         return;
+    }
+    if (!xs->override_redirect) {
+        view_create_bg(&view->v);
     }
     view->content = wlr_scene_tree_create(view->v.tree);
     if (view->content == NULL) {
@@ -3258,6 +3437,13 @@ int main(int argc, char **argv) {
     wlr_scene_node_raise_to_top(&server.fullscreen_tree->node);
 
     server.xdg_shell = wlr_xdg_shell_create(server.display, 3);
+    server.xdg_decoration =
+        wlr_xdg_decoration_manager_v1_create(server.display);
+    if (server.xdg_decoration != NULL) {
+        server.new_xdg_decoration.notify = server_new_xdg_decoration;
+        wl_signal_add(&server.xdg_decoration->events.new_toplevel_decoration,
+                      &server.new_xdg_decoration);
+    }
     server.layer_shell = wlr_layer_shell_v1_create(server.display, 4);
     server.seat = wlr_seat_create(server.display, "seat0");
     wlr_seat_set_capabilities(server.seat,

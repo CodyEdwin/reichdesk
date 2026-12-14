@@ -1,5 +1,29 @@
 # Changelog — reichdesk
 
+## 0.30.9 — 2026-12-14
+
+- **Server-side decorations for Wayland windows** (`zxdg_decoration_manager_v1`).
+  The compositor advertises the protocol and forces
+  `SERVER_SIDE` (also on client re-requests), so Wayland toplevels that ask
+  for decorations get the same themed titlebar as X11 windows: drag, edge
+  resize, right-click window menu, double-click maximize/restore, drag-to-top
+  and drag-to-left/right half snapping all work for Wayland apps too.
+- The decoration object usually arrives before the xdg surface's first commit;
+  the mode is applied from the configure idle/map instead, avoiding wlroots'
+  `wlr_xdg_surface_schedule_configure` assertion.
+- The client surface lives in a subtree offset by `DECOR_HEIGHT`; popups are
+  parented there as well so menus stay aligned. Fullscreen hides the titlebar
+  and moves the content back to the origin.
+- **Opaque window background**: clients can round their surface to character
+  cells (foot commits 756x633 for a 767x654 window) or keep transparent
+  margins. A themed background rect now fills the window, keeps the whole
+  frame hit-testable (clicks in the gap no longer fall through to the desktop)
+  and hides the wallpaper. Shaped override-redirect windows get no background.
+- Titlebar focus styling applies to Wayland decor too; titles update live.
+- Verified with foot: SSD titlebar, double-click maximize/restore, left-half
+  snap, right-edge resize, right-click window menu, clicks into the rounded-off
+  strip, and X11 Pcmanfm unchanged.
+
 ## 0.30.8 — 2026-12-14
 
 - **Windows no longer look broken / low-contrast.** GTK apps were light even
