@@ -556,7 +556,8 @@ class Shell(Gtk.Window):
         brand.set_margin_end(8)
         box.append(brand)
 
-        self.wsbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self.wsbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.wsbox.set_valign(Gtk.Align.CENTER)
         box.append(self.wsbox)
 
         self.taskbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
@@ -1011,12 +1012,19 @@ class Shell(Gtk.Window):
             return
         self.last_ipc = sig
         self.clear_box(self.wsbox)
-        for i in range(4):
-            b = Gtk.Button(label=str(i + 1))
-            if i == ws:
-                b.add_css_class("focused")
-            b.connect("clicked", lambda _b, n=i: self.ipc.send("workspace %d" % n))
-            self.wsbox.append(b)
+        for row in range(2):
+            line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+            for col in range(2):
+                i = row * 2 + col
+                b = Gtk.Button()
+                b.add_css_class("wscell")
+                if i == ws:
+                    b.add_css_class("focused")
+                b.set_tooltip_text("Workspace %d" % (i + 1))
+                b.connect("clicked",
+                          lambda _b, n=i: self.ipc.send("workspace %d" % n))
+                line.append(b)
+            self.wsbox.append(line)
 
         self.clear_box(self.taskbox)
         for w in windows:

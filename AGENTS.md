@@ -41,6 +41,7 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.28.16 — panel workspace 2×2 grid switcher; verified cell click/switch.
 - 0.28.15 — taskbar menu on-top/sticky entries + IPC commands; verified labels
   and cross-workspace behavior.
 - 0.28.14 — sticky windows (Always on Visible Workspace); taskbar signature

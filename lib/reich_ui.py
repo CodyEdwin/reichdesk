@@ -146,6 +146,15 @@ button.task.focused { background-color: %(accent)s; color: #04121c; }
 button.task.min { color: %(dim)s; font-style: italic; }
 button.tray { background: transparent; border: none; padding: 0 4px; }
 button.tray:hover { background-color: %(hover)s; border-radius: 4px; }
+button.wscell {
+    min-width: 14px; min-height: 9px; padding: 0; margin: 0;
+    border-radius: 2px; border: 1px solid %(line)s;
+    background-color: #1b2735;
+}
+button.wscell:hover { background-color: %(hover)s; }
+button.wscell.focused {
+    background-color: %(accent)s; border-color: %(accent)s;
+}
 .session-menu, .tray-menu, .panel-menu {
     background-color: %(bg)s; border: 1px solid %(line)s;
     border-radius: 8px; padding: 6px;

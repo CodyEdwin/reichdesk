@@ -1,5 +1,14 @@
 # Changelog — reichdesk
 
+## 0.28.16 — 2026-12-14
+
+- Panel workspace switcher is now an XFCE-style 2×2 grid of unlabeled cells
+  (tooltips "Workspace 1–4") instead of four numbered buttons; the active cell
+  uses the accent fill. Clicking a cell switches workspaces.
+- Verified: WS1 lights the top-left cell; clicking the top-right cell switched
+  to WS2 and hid the WS1-only terminal.
+- Limits: no drag-to-reorder or per-workspace window thumbnails.
+
 ## 0.28.15 — 2026-12-14
 
 - Taskbar right-click menu now includes **Always on Top / Remove from Top** and
