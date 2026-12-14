@@ -1,5 +1,16 @@
 # Changelog — reichdesk
 
+## 0.28.12 — 2026-12-14
+
+- **.desktop launcher icons** on the desktop: app name and icon, NoDisplay/
+  Hidden entries filtered, double-click launches. `Terminal=true` runs the Exec
+  in foot; otherwise `Gio.AppInfo.launch`. Exec field codes and `Path` are
+  honored.
+- Verified: Foot Test opened a new foot window; Gio Test and the Terminal Touch
+  Test created their marker files; the NoDisplay Hidden Test stayed hidden.
+- Limits: only `~/Desktop/*.desktop`; no trust/execute-bit prompt (the files
+  belong to the user); `Terminal=true` always uses foot.
+
 ## 0.28.11 — 2026-12-14
 
 - Desktop **New Folder** menu action: creates a unique `Untitled Folder` /

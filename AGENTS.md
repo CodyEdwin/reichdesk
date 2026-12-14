@@ -41,6 +41,8 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.28.12 — desktop .desktop launcher icons (name/icon, NoDisplay filter,
+  double-click launch, Terminal=true via foot, Exec/Path handling); verified.
 - 0.28.11 — desktop New Folder action with auto-rename and select-all; verified
   creation, renaming, placement persistence and removal pruning.
 - 0.28.10 — desktop Home/End + type-ahead; restored the missing visible focus

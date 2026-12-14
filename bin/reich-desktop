@@ -20,6 +20,8 @@ collisions/failures.
 import grp
 import os
 import pwd
+import re
+import shlex
 import shutil
 import signal
 import stat as statmod
@@ -46,6 +48,13 @@ try:
     from gi.repository import GLibUnix
 except (ValueError, ImportError):
     GLibUnix = None
+
+try:
+    gi.require_version("GioUnix", "2.0")
+    from gi.repository import GioUnix
+    DesktopAppInfo = GioUnix.DesktopAppInfo
+except (ValueError, ImportError):
+    DesktopAppInfo = Gio.DesktopAppInfo
 
 MENU_WIDTH = 210
 RENAME_WIDTH = 280
@@ -633,7 +642,8 @@ class Desktop(Gtk.Window):
             os.makedirs(directory, exist_ok=True)
             entries = sorted(
                 (name for name in os.listdir(directory)
-                 if not name.startswith(".")),
+                 if not name.startswith(".")
+                 and self.entry_visible(os.path.join(directory, name))),
                 key=str.casefold)[:model.MAX_ENTRIES]
         except OSError:
             entries = []
@@ -655,16 +665,54 @@ class Desktop(Gtk.Window):
         self.apply_focus()
         self.positions.save()
 
-    def icon_button(self, name, path):
+    def desktop_app(self, path):
+        if not path.endswith(".desktop"):
+            return None
         try:
-            info = Gio.File.new_for_path(path).query_info(
-                "standard::icon,standard::display-name",
-                Gio.FileQueryInfoFlags.NONE, None)
-            icon = info.get_icon()
-            display = info.get_display_name() or name
-        except GLib.Error:
-            icon = Gio.ThemedIcon.new("text-x-generic")
-            display = name
+            app = DesktopAppInfo.new_from_filename(path)
+        except Exception:
+            return None
+        if app is None or not app.should_show():
+            return None
+        return app
+
+    def desktop_key(self, path, key):
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                section = False
+                for raw in fh:
+                    line = raw.rstrip("\n")
+                    if line.startswith("["):
+                        section = line == "[Desktop Entry]"
+                        continue
+                    if section and line.startswith(key + "="):
+                        return line[len(key) + 1:]
+        except OSError:
+            return None
+        return None
+
+    def entry_visible(self, path):
+        if path.endswith(".desktop") and os.path.isfile(path):
+            return self.desktop_app(path) is not None
+        return True
+
+    def icon_button(self, name, path):
+        app = self.desktop_app(path)
+        if app is not None:
+            icon = app.get_icon()
+            display = app.get_display_name() or app.get_name() or name
+            if icon is None:
+                icon = Gio.ThemedIcon.new("application-x-executable")
+        else:
+            try:
+                info = Gio.File.new_for_path(path).query_info(
+                    "standard::icon,standard::display-name",
+                    Gio.FileQueryInfoFlags.NONE, None)
+                icon = info.get_icon()
+                display = info.get_display_name() or name
+            except GLib.Error:
+                icon = Gio.ThemedIcon.new("text-x-generic")
+                display = name
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         image = Gtk.Image.new_from_gicon(icon)
         image.set_pixel_size(int(self.ui.get("icon_size", 44)))
@@ -1214,7 +1262,34 @@ class Desktop(Gtk.Window):
         except OSError:
             pass
 
+    def launch_desktop(self, app, path):
+        terminal = (self.desktop_key(path, "Terminal") or "").strip().lower()
+        if terminal in ("true", "1"):
+            exec_line = self.desktop_key(path, "Exec") or ""
+            cmd = exec_line.replace("%%", "\0")
+            cmd = re.sub(r"%[a-zA-Z]", "", cmd).replace("\0", "%")
+            if not cmd.strip():
+                self.alert("Launcher has no Exec line")
+                return
+            workdir = self.desktop_key(path, "Path")
+            if workdir:
+                cmd = "cd %s && %s" % (shlex.quote(workdir), cmd)
+            try:
+                subprocess.Popen(["foot", "-e", "sh", "-c", cmd])
+            except OSError as exc:
+                self.alert("Could not launch: %s"
+                           % (exc.strerror or str(exc)))
+            return
+        try:
+            app.launch([], None)
+        except GLib.Error as exc:
+            self.alert("Could not launch: %s" % exc.message)
+
     def open_path(self, path):
+        app = self.desktop_app(path)
+        if app is not None:
+            self.launch_desktop(app, path)
+            return
         if os.path.isdir(path):
             # pcmanfm must run on XWayland so our server-side titlebar (and
             # its window menu) applies instead of GTK's CSD headerbar.
