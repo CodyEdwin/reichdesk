@@ -2127,6 +2127,42 @@ static void cursor_motion_absolute(struct wl_listener *listener, void *data) {
     pointer_motion(server, event->time_msec);
 }
 
+static void windowmenu_run(struct server *server, int action) {
+    struct view *v = server->windowmenu_view > 0
+                         ? view_by_id(server, server->windowmenu_view)
+                         : NULL;
+    windowmenu_hide(server->windowmenu);
+    server->windowmenu_view = 0;
+    if (v == NULL || action < 0) {
+        return;
+    }
+    switch (action) {
+    case WINDOWMENU_TOGGLE_MAXIMIZE:
+        if (v->maximized) {
+            view_restore(v);
+        } else {
+            view_maximize(v);
+        }
+        break;
+    case WINDOWMENU_MINIMIZE:
+        view_minimize(v);
+        break;
+    case WINDOWMENU_MOVE:
+        start_move(v);
+        server->grab_sticky = true;
+        break;
+    case WINDOWMENU_RESIZE:
+        start_resize(v, WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM);
+        server->grab_sticky = true;
+        break;
+    case WINDOWMENU_CLOSE:
+        view_close(v);
+        break;
+    default:
+        break;
+    }
+}
+
 static void cursor_button(struct wl_listener *listener, void *data) {
     struct server *server = wl_container_of(listener, server, cursor_button);
     struct wlr_pointer_button_event *event = data;
@@ -2137,38 +2173,7 @@ static void cursor_button(struct wl_listener *listener, void *data) {
             int action = windowmenu_hit(server->windowmenu,
                                         server->cursor->x,
                                         server->cursor->y);
-            struct view *v = server->windowmenu_view > 0
-                                 ? view_by_id(server, server->windowmenu_view)
-                                 : NULL;
-            windowmenu_hide(server->windowmenu);
-            server->windowmenu_view = 0;
-            if (v != NULL) {
-                switch (action) {
-                case WINDOWMENU_TOGGLE_MAXIMIZE:
-                    if (v->maximized) {
-                        view_restore(v);
-                    } else {
-                        view_maximize(v);
-                    }
-                    break;
-                case WINDOWMENU_MINIMIZE:
-                    view_minimize(v);
-                    break;
-                case WINDOWMENU_MOVE:
-                    start_move(v);
-                    server->grab_sticky = true;
-                    break;
-                case WINDOWMENU_RESIZE:
-                    start_resize(v, WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM);
-                    server->grab_sticky = true;
-                    break;
-                case WINDOWMENU_CLOSE:
-                    view_close(v);
-                    break;
-                default:
-                    break;
-                }
-            }
+            windowmenu_run(server, action);
         }
         wlr_seat_pointer_notify_frame(server->seat);
         return;
@@ -2467,12 +2472,28 @@ static void keyboard_key(struct wl_listener *listener, void *data) {
             && server->keyboard != NULL) {
         xkb_keysym_t sym = xkb_state_key_get_one_sym(
             server->keyboard->xkb_state, event->keycode + 8);
-        windowmenu_hide(server->windowmenu);
-        server->windowmenu_view = 0;
         if (sym == XKB_KEY_Escape) {
+            windowmenu_hide(server->windowmenu);
+            server->windowmenu_view = 0;
             server->consumed_keys[idx] = true;
             return;
         }
+        if (sym == XKB_KEY_Up || sym == XKB_KEY_Down) {
+            windowmenu_step(server->windowmenu,
+                            sym == XKB_KEY_Up ? -1 : 1);
+            server->consumed_keys[idx] = true;
+            return;
+        }
+        if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter
+                || sym == XKB_KEY_space) {
+            int action = windowmenu_selected(server->windowmenu);
+            windowmenu_run(server, action);
+            server->consumed_keys[idx] = true;
+            return;
+        }
+        /* Any other key dismisses the menu and continues to the client. */
+        windowmenu_hide(server->windowmenu);
+        server->windowmenu_view = 0;
     }
     if (!pressed && server->consumed_keys[idx]) {
         server->consumed_keys[idx] = false;

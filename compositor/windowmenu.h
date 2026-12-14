@@ -40,4 +40,9 @@ void windowmenu_motion(struct windowmenu *menu, double x, double y);
 /* Row under a global cursor position, or WINDOWMENU_NONE. */
 int windowmenu_hit(struct windowmenu *menu, double x, double y);
 
+/* Keyboard navigation: move the highlighted row (wrapping). */
+void windowmenu_step(struct windowmenu *menu, int delta);
+/* Currently highlighted row, or WINDOWMENU_NONE. */
+int windowmenu_selected(struct windowmenu *menu);
+
 #endif

@@ -186,7 +186,7 @@ void windowmenu_show(struct windowmenu *menu, bool maximized, double x,
         return;
     }
     menu->maximized = maximized;
-    menu->hover = WINDOWMENU_NONE;
+    menu->hover = 0;
     if (font_family != NULL) {
         snprintf(menu->font_family, sizeof(menu->font_family), "%s",
                  font_family);
@@ -237,6 +237,27 @@ void windowmenu_motion(struct windowmenu *menu, double x, double y) {
         menu->hover = hover;
         menu_render(menu);
     }
+}
+
+void windowmenu_step(struct windowmenu *menu, int delta) {
+    if (!windowmenu_is_open(menu)) {
+        return;
+    }
+    int current = menu->hover;
+    if (current < 0 || current >= WINDOWMENU_ITEMS) {
+        current = delta >= 0 ? -1 : 0;
+    }
+    menu->hover = ((current + delta) % WINDOWMENU_ITEMS
+                   + WINDOWMENU_ITEMS) % WINDOWMENU_ITEMS;
+    menu_render(menu);
+}
+
+int windowmenu_selected(struct windowmenu *menu) {
+    if (!windowmenu_is_open(menu) || menu->hover < 0
+            || menu->hover >= WINDOWMENU_ITEMS) {
+        return WINDOWMENU_NONE;
+    }
+    return menu->hover;
 }
 
 int windowmenu_hit(struct windowmenu *menu, double x, double y) {

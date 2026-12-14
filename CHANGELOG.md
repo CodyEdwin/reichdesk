@@ -1,5 +1,15 @@
 # Changelog — reichdesk
 
+## 0.28.2 — 2026-12-14
+
+- **Keyboard navigation for the window menu**: Up/Down move the highlighted row
+  with wrapping, Enter/Space activate it, Escape closes; the first row is
+  highlighted when the menu opens so Enter works immediately. Click/pointer
+  behaviour is unchanged.
+- Verified: Down twice then Enter starts a sticky Move; Down then Enter
+  minimizes; the highlight follows the keyboard.
+- Limits: Home/End and mnemonics are not implemented.
+
 ## 0.28.1 — 2026-12-14
 
 - **Configurable desktop icon size**: `icon_size` in `ui.conf` (28–56, default
