@@ -41,6 +41,8 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.28.9 — plain edge-drag resizing for X11 server-decorated windows; verified
+  via IPC geometry; titlebar buttons keep priority.
 - 0.28.8 — resize-edge snapping to workarea and neighboring windows; verified
   via IPC geometry.
 - 0.28.7 — window edge snapping (workarea + neighboring windows, closest per

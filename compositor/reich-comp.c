@@ -18,6 +18,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #define SNAP_DISTANCE 10
+#define RESIZE_BORDER 6
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -2393,6 +2394,27 @@ static void windowmenu_run(struct server *server, int action) {
     }
 }
 
+/* Edges grabbed by a plain left-button press on a server-decorated window.
+ * The top edge is deliberately excluded: the titlebar owns moving. */
+static uint32_t resize_edges_at(struct server *s, struct view *v) {
+    if (!view_is_decorated(v) || v->maximized || v->fullscreen) {
+        return 0;
+    }
+    double cx = s->cursor->x;
+    double cy = s->cursor->y;
+    uint32_t edges = 0;
+    if (cx >= v->x && cx < v->x + RESIZE_BORDER) {
+        edges |= WLR_EDGE_LEFT;
+    }
+    if (cx <= v->x + v->w && cx > v->x + v->w - RESIZE_BORDER) {
+        edges |= WLR_EDGE_RIGHT;
+    }
+    if (cy <= v->y + v->h && cy > v->y + v->h - RESIZE_BORDER) {
+        edges |= WLR_EDGE_BOTTOM;
+    }
+    return edges;
+}
+
 static void cursor_button(struct wl_listener *listener, void *data) {
     struct server *server = wl_container_of(listener, server, cursor_button);
     struct wlr_pointer_button_event *event = data;
@@ -2488,6 +2510,13 @@ static void cursor_button(struct wl_listener *listener, void *data) {
             } else if (button == DECOR_BUTTON_MINIMIZE) {
                 view_minimize(v);
             } else {
+                uint32_t edges = resize_edges_at(server, v);
+                if (edges != 0) {
+                    view_focus(v);
+                    start_resize(v, edges);
+                    wlr_seat_pointer_notify_frame(server->seat);
+                    return;
+                }
                 if (server->last_title_view == v &&
                     event->time_msec - server->last_title_ms < 400) {
                     if (v->maximized) {
@@ -2508,6 +2537,14 @@ static void cursor_button(struct wl_listener *listener, void *data) {
         }
         if (v != NULL) {
             view_focus(v);
+        }
+        if (v != NULL && event->button == BTN_LEFT) {
+            uint32_t edges = resize_edges_at(server, v);
+            if (edges != 0) {
+                start_resize(v, edges);
+                wlr_seat_pointer_notify_frame(server->seat);
+                return;
+            }
         }
         /* Clicks on layer surfaces (panel, background) update pointer focus
          * only. Stealing the keyboard here would break typing after using the

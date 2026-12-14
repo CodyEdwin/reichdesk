@@ -1,5 +1,16 @@
 # Changelog — reichdesk
 
+## 0.28.9 — 2026-12-14
+
+- **Edge-drag resizing** for server-decorated X11 windows: a plain left press
+  within 6 px of the left, right or bottom edge (corners included) starts a
+  resize. Titlebar buttons keep priority; maximized/fullscreen windows are
+  excluded. The resize snapping from 0.28.8 applies.
+- Verified via IPC geometry: bottom-right to 603x403; left edge snapped to the
+  foot window's left (x=190, w=413); bottom to h=573.
+- Limits: the top edge remains the titlebar's move handle; Wayland CSD apps use
+  their own client-side edge resize.
+
 ## 0.28.8 — 2026-12-14
 
 - **Resize-edge snapping**: the grabbed left/right/top/bottom edge snaps to the
