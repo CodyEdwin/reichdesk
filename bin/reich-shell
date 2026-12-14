@@ -487,6 +487,7 @@ class Ipc:
                     "state": parts[3],
                     "app": parts[4],
                     "title": parts[5],
+                    "sticky": len(parts) >= 11 and parts[10] == "1",
                 })
             except ValueError:
                 pass
@@ -998,7 +999,8 @@ class Shell(Gtk.Window):
             child = nxt
 
     def render_ipc(self, ws, windows):
-        sig = (ws, tuple((w["id"], w["state"], w["title"]) for w in windows))
+        sig = (ws, tuple((w["id"], w["ws"], w["state"], w["sticky"],
+                          w["title"]) for w in windows))
         if sig == self.last_ipc:
             return
         self.last_ipc = sig
@@ -1012,7 +1014,7 @@ class Shell(Gtk.Window):
 
         self.clear_box(self.taskbox)
         for w in windows:
-            if w["ws"] != ws:
+            if w["ws"] != ws and not w.get("sticky"):
                 continue
             label = Gtk.Label(label=w["title"] or w["app"])
             label.set_ellipsize(Pango.EllipsizeMode.END)

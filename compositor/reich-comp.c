@@ -201,6 +201,7 @@ struct view {
     bool minimized;
     bool maximized;
     bool on_top;
+    bool sticky;
     bool fullscreen;
     bool fs_prev_maximized;
     bool hidden_by_desktop;
@@ -381,7 +382,7 @@ static void view_sync(struct server *s) {
     struct view *v;
     wl_list_for_each(v, &s->views, link) {
         bool show = v->mapped && !v->minimized &&
-                    v->workspace == s->workspace;
+                    (v->sticky || v->workspace == s->workspace);
         wlr_scene_node_set_enabled(&v->tree->node, show);
     }
 }
@@ -483,7 +484,8 @@ static void view_raise(struct view *v) {
 static struct view *view_top_visible(struct server *s) {
     struct view *v;
     wl_list_for_each(v, &s->views, link) {
-        if (v->mapped && !v->minimized && v->workspace == s->workspace &&
+        if (v->mapped && !v->minimized &&
+            (v->sticky || v->workspace == s->workspace) &&
             v->surface != NULL) {
             return v;
         }
@@ -506,7 +508,7 @@ static void view_focus(struct view *v) {
     if (v->minimized) {
         v->minimized = false;
     }
-    if (v->workspace != s->workspace) {
+    if (!v->sticky && v->workspace != s->workspace) {
         s->workspace = v->workspace;
     }
     /* Always resync: focusing is also how a minimized window is restored, and
@@ -847,6 +849,7 @@ static void view_move_workspace(struct view *v, int workspace) {
     }
     struct server *s = v->server;
     v->workspace = workspace;
+    v->sticky = false;
     view_sync(s);
     ipc_broadcast(s);
     if (s->focused_view == v) {
@@ -979,9 +982,9 @@ static void ipc_send_state(struct ipc_client *c) {
         view_identity(v, app, sizeof(app), title, sizeof(title));
         char state = v == s->focused_view ? 'f'
                                          : (v->minimized ? 'm' : '-');
-        ipc_write(c, "window\t%d\t%d\t%c\t%s\t%s\t%d\t%d\t%d\t%d\n",
+        ipc_write(c, "window\t%d\t%d\t%c\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n",
                   v->id, v->workspace, state, app, title, v->x, v->y, v->w,
-                  v->h);
+                  v->h, v->sticky ? 1 : 0);
     }
     ipc_write(c, "end\n");
 }
@@ -2369,6 +2372,11 @@ static void windowmenu_run(struct server *server, int action) {
         v->on_top = !v->on_top;
         view_raise(v);
         break;
+    case WINDOWMENU_TOGGLE_STICKY:
+        v->sticky = !v->sticky;
+        view_sync(server);
+        ipc_broadcast(server);
+        break;
     case WINDOWMENU_MINIMIZE:
         view_minimize(v);
         break;
@@ -2484,9 +2492,10 @@ static void cursor_button(struct wl_listener *listener, void *data) {
             if (event->button == BTN_RIGHT) {
                 server->windowmenu_view = v->id;
                 windowmenu_show(server->windowmenu, v->maximized, v->on_top,
-                                v->workspace + 1, server->cursor->x,
-                                server->cursor->y, OUTPUT_W, OUTPUT_H,
-                                server->ui.font_family, server->ui.font_size);
+                                v->sticky, v->workspace + 1,
+                                server->cursor->x, server->cursor->y,
+                                OUTPUT_W, OUTPUT_H, server->ui.font_family,
+                                server->ui.font_size);
                 wlr_seat_pointer_notify_frame(server->seat);
                 return;
             }

@@ -1,5 +1,19 @@
 # Changelog — reichdesk
 
+## 0.28.14 — 2026-12-14
+
+- **Sticky windows**: "Always on Visible Workspace" in the X11 window menu.
+  `view_sync`, `view_top_visible` and focus honor the sticky flag; an explicit
+  Move to Workspace unsticks.
+- Fixed the taskbar refresh signature: it now includes workspace and sticky, so
+  moving or unstickying a window updates the taskbar immediately (it previously
+  stayed stale).
+- Verified: a sticky window stayed visible on Workspace 2 and in the taskbar;
+  unstickying removed it from Workspace 2 and the taskbar; switching back to
+  Workspace 1 showed it again.
+- Limits: the taskbar right-click menu does not toggle sticky yet; an explicit
+  workspace move clears sticky.
+
 ## 0.28.13 — 2026-12-14
 
 - **Notification history**: a panel bell with an unread count opens a persisted

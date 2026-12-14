@@ -41,6 +41,8 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.28.14 — sticky windows (Always on Visible Workspace); taskbar signature
+  includes workspace/sticky; verified across workspaces.
 - 0.28.13 — notification history bell + persisted card, Clear, DND sync;
   verified card/suppression/clear.
 - 0.28.12 — desktop .desktop launcher icons (name/icon, NoDisplay filter,

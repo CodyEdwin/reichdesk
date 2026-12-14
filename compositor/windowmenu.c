@@ -10,7 +10,7 @@
 
 #include <wlr/interfaces/wlr_buffer.h>
 
-#define MENU_WIDTH 170
+#define MENU_WIDTH 230
 #define MENU_ROW 28
 #define MENU_PAD 6
 #define FONT_SIZE_DEFAULT 12.0
@@ -30,6 +30,7 @@ struct windowmenu {
     bool open;
     bool maximized;
     bool on_top;
+    bool sticky;
     int workspace;
     int hover;
     char font_family[64];
@@ -76,14 +77,17 @@ static void rounded_rect(cairo_t *cr, double x, double y, double w, double h,
     cairo_close_path(cr);
 }
 
-static const char *item_label(bool maximized, bool on_top, int workspace,
-                              int index) {
+static const char *item_label(bool maximized, bool on_top, bool sticky,
+                              int workspace, int index) {
     static char ws_label[32];
     switch (index) {
     case WINDOWMENU_TOGGLE_MAXIMIZE:
         return maximized ? "Restore" : "Maximize";
     case WINDOWMENU_TOGGLE_ON_TOP:
         return on_top ? "Remove from Top" : "Always on Top";
+    case WINDOWMENU_TOGGLE_STICKY:
+        return sticky ? "Only on This Workspace"
+                      : "Always on Visible Workspace";
     case WINDOWMENU_MINIMIZE:
         return "Minimize";
     case WINDOWMENU_MOVE:
@@ -143,7 +147,8 @@ static void menu_render(struct windowmenu *menu) {
         }
         cairo_move_to(cr, 14, y + MENU_ROW / 2.0 + font_size / 2.0 - 3);
         cairo_show_text(cr, item_label(menu->maximized, menu->on_top,
-                                               menu->workspace, i));
+                                               menu->sticky, menu->workspace,
+                                               i));
     }
 
     cairo_surface_flush(surface);
@@ -196,14 +201,15 @@ void windowmenu_destroy(struct windowmenu *menu) {
 }
 
 void windowmenu_show(struct windowmenu *menu, bool maximized, bool on_top,
-                     int workspace, double x, double y, int output_w,
-                     int output_h, const char *font_family,
+                     bool sticky, int workspace, double x, double y,
+                     int output_w, int output_h, const char *font_family,
                      double font_size) {
     if (menu == NULL) {
         return;
     }
     menu->maximized = maximized;
     menu->on_top = on_top;
+    menu->sticky = sticky;
     menu->workspace = workspace;
     menu->hover = 0;
     if (font_family != NULL) {
