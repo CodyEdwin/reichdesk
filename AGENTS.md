@@ -41,6 +41,8 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.28.7 — window edge snapping (workarea + neighboring windows, closest per
+  axis); IPC window snapshots include geometry; verified via IPC.
 - 0.28.6 — Move to Workspace rows in the X11 window menu; current workspace
   marked; 0-based mapping fixed; verified move/switch/return.
 - 0.28.5 — Always on Top in the X11 window menu; sticky stacking re-raises

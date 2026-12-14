@@ -1,5 +1,17 @@
 # Changelog — reichdesk
 
+## 0.28.7 — 2026-12-14
+
+- **Window edge snapping** while moving: the frame snaps to the workarea and
+  to visible windows' edges within 10 px; the closest candidate per axis wins,
+  making the choice stable and order-independent.
+- Verified through compositor IPC geometry: Desktop aligned to Projects' right
+  edge (x=600), workarea right (x=680), left (x=0), bottom (y=400).
+- IPC `window` snapshots now append x/y/w/h (the panel ignores the extra
+  fields).
+- Limits: moves only; resize snapping is not implemented; a closer workarea
+  edge can win over a nearby window edge.
+
 ## 0.28.6 — 2026-12-14
 
 - **Move to Workspace** in the X11 window menu: four Workspace 1..4 rows, with

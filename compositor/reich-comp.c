@@ -17,6 +17,8 @@
  */
 #define _POSIX_C_SOURCE 200809L
 
+#define SNAP_DISTANCE 10
+
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -976,8 +978,9 @@ static void ipc_send_state(struct ipc_client *c) {
         view_identity(v, app, sizeof(app), title, sizeof(title));
         char state = v == s->focused_view ? 'f'
                                          : (v->minimized ? 'm' : '-');
-        ipc_write(c, "window\t%d\t%d\t%c\t%s\t%s\n", v->id, v->workspace,
-                  state, app, title);
+        ipc_write(c, "window\t%d\t%d\t%c\t%s\t%s\t%d\t%d\t%d\t%d\n",
+                  v->id, v->workspace, state, app, title, v->x, v->y, v->w,
+                  v->h);
     }
     ipc_write(c, "end\n");
 }
@@ -2070,6 +2073,52 @@ static struct wlr_surface *pointer_update_focus(struct server *server,
     return surface;
 }
 
+/* XFCE-style snapping: align a moved window to the workarea and to the edges
+ * of visible windows. Only the closest candidate per axis within
+ * SNAP_DISTANCE is used, so the choice is stable and order-independent. */
+static void snap_consider(int value, int target, int *best, int *best_delta) {
+    int delta = target - value;
+    if (delta < 0) {
+        delta = -delta;
+    }
+    if (delta <= SNAP_DISTANCE && delta < *best_delta) {
+        *best_delta = delta;
+        *best = target;
+    }
+}
+
+static void snap_move(struct server *s, struct grab *g, int *x, int *y) {
+    int w = g->sw;
+    int h = g->sh;
+    struct wlr_box wa = workarea(s);
+    int best_x = *x;
+    int best_y = *y;
+    int dx = SNAP_DISTANCE + 1;
+    int dy = SNAP_DISTANCE + 1;
+    snap_consider(*x, wa.x, &best_x, &dx);
+    snap_consider(*x, wa.x + wa.width - w, &best_x, &dx);
+    snap_consider(*y, wa.y, &best_y, &dy);
+    snap_consider(*y, wa.y + wa.height - h, &best_y, &dy);
+    struct view *other;
+    wl_list_for_each(other, &s->views, link) {
+        if (other == g->view || !other->mapped || other->surface == NULL ||
+            other->minimized || other->hidden_by_desktop ||
+            other->workspace != s->workspace) {
+            continue;
+        }
+        snap_consider(*x, other->x, &best_x, &dx);
+        snap_consider(*x, other->x + other->w, &best_x, &dx);
+        snap_consider(*x, other->x + other->w - w, &best_x, &dx);
+        snap_consider(*x, other->x - w, &best_x, &dx);
+        snap_consider(*y, other->y, &best_y, &dy);
+        snap_consider(*y, other->y + other->h, &best_y, &dy);
+        snap_consider(*y, other->y + other->h - h, &best_y, &dy);
+        snap_consider(*y, other->y - h, &best_y, &dy);
+    }
+    *x = best_x;
+    *y = best_y;
+}
+
 static void grab_motion(struct server *server) {
     struct grab *g = &server->grab;
     if (g->view == NULL) {
@@ -2105,6 +2154,7 @@ static void grab_motion(struct server *server) {
         if (y > max_y) {
             y = max_y;
         }
+        snap_move(server, g, &x, &y);
         view_set_geometry(g->view, x, y, g->sw, g->sh);
         return;
     }
