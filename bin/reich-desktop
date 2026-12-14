@@ -11,8 +11,11 @@ Open/Rename/Move to Trash, right click on empty space opens the desktop menu.
 Menus and the rename box are layer-shell cards because a Gtk.Popover on a layer
 surface produces a parentless xdg popup, which the compositor ignores.
 
-Limitations: one placement map for all outputs, no rubber-band selection,
-multi-select or "arrange icons" action yet; rename rejects hidden (dot) names.
+Limitations: one placement map for all outputs; multi-select uses the
+rubber band or Select All (the desktop layer takes no keyboard focus, so
+Ctrl+click modifiers are unavailable); rename rejects hidden (dot) names; a
+group move that would displace unselected icons falls back to moving only the
+dragged tile.
 """
 import os
 import signal
@@ -349,16 +352,30 @@ class Desktop(Gtk.Window):
         overlay.set_child(self.background)
         overlay.add_overlay(self.area)
         self.set_child(overlay)
+        # The rubber band is a non-pickable CSS widget inside the icon layer:
+        # GTK's Python drawing needs pycairo, which the image does not ship.
+        self.band_box = Gtk.Box()
+        self.band_box.add_css_class("rubber-band")
+        self.band_box.set_can_target(False)
+        self.band_box.set_visible(False)
+        self.area.put(self.band_box, 0, 0)
 
         self.positions = model.Placements(self.positions_path())
         self.positions.load()
         self.buttons = {}
         self.placements = {}
-        self.selected = None
+        self.selection = set()
+        self.band = None
+        self.band_active = False
+        self.press_origin = None
+        self.press_on_icon = False
         self.suppress_click_until = 0.0
         self.dragging = None
+        self.drag_group = []
         self.drag_origin = (0, 0)
         self.drag_pos = (0, 0)
+        self.cursor_pos = (0, 0)
+        self.drag_start_cursor = (0, 0)
         self.drag_moved = False
         self.reload_pending = False
 
@@ -373,8 +390,12 @@ class Desktop(Gtk.Window):
         self.area.add_controller(right)
         left = Gtk.GestureClick()
         left.set_button(1)
-        left.connect("pressed", self.on_desktop_press)
+        left.connect("pressed", self.on_pointer_press)
+        left.connect("released", self.on_pointer_release)
         self.area.add_controller(left)
+        motion = Gtk.EventControllerMotion()
+        motion.connect("motion", self.on_pointer_motion)
+        self.area.add_controller(motion)
 
         self.reload()
         self.watch_desktop()
@@ -427,11 +448,12 @@ class Desktop(Gtk.Window):
         child = self.area.get_first_child()
         while child is not None:
             nxt = child.get_next_sibling()
-            self.area.remove(child)
+            if child is not self.band_box:
+                self.area.remove(child)
             child = nxt
         self.buttons.clear()
         self.placements.clear()
-        self.selected = None
+        self.selection.clear()
 
     def reload(self):
         if self.dragging is not None:
@@ -456,6 +478,8 @@ class Desktop(Gtk.Window):
             self.area.put(button, x, y)
             self.buttons[name] = button
             self.placements[name] = (x, y)
+        self.selection.intersection_update(self.buttons)
+        self.apply_selection()
         self.positions.save()
 
     def icon_button(self, name, path):
@@ -506,16 +530,62 @@ class Desktop(Gtk.Window):
         tile.add_controller(right)
         return tile
 
+    def apply_selection(self):
+        for name, tile in self.buttons.items():
+            if name in self.selection:
+                tile.add_css_class("selected")
+            else:
+                tile.remove_css_class("selected")
+
+    def clear_selection(self):
+        if self.selection:
+            self.selection.clear()
+            self.apply_selection()
+
     def select(self, name):
-        if name == self.selected:
+        if name is None:
+            self.clear_selection()
             return
-        old = self.buttons.get(self.selected)
-        if old is not None:
-            old.remove_css_class("selected")
-        self.selected = name
-        new = self.buttons.get(name)
-        if new is not None:
-            new.add_css_class("selected")
+        if self.selection == {name}:
+            return
+        self.selection = {name}
+        self.apply_selection()
+
+    def select_all(self):
+        self.selection = set(self.buttons)
+        self.apply_selection()
+
+    def icon_at(self, x, y):
+        for name, (px, py) in self.placements.items():
+            if (px <= x <= px + model.CELL_W - 8
+                    and py <= y <= py + model.CELL_H - 8):
+                return name
+        return None
+
+    def icons_in_band(self):
+        if self.band is None:
+            return set()
+        x0, y0, x1, y1 = self.band
+        left, right = min(x0, x1), max(x0, x1)
+        top, bottom = min(y0, y1), max(y0, y1)
+        hits = set()
+        for name, (px, py) in self.placements.items():
+            if (px < right and px + model.CELL_W - 8 > left
+                    and py < bottom and py + model.CELL_H - 8 > top):
+                hits.add(name)
+        return hits
+
+    def update_band_widget(self):
+        if self.band is None:
+            self.band_box.set_visible(False)
+            return
+        x0, y0, x1, y1 = self.band
+        left, top = min(x0, x1), min(y0, y1)
+        width = max(1, abs(x1 - x0))
+        height = max(1, abs(y1 - y0))
+        self.area.move(self.band_box, left, top)
+        self.band_box.set_size_request(width, height)
+        self.band_box.set_visible(True)
 
     def apply_cells(self):
         origin_x, origin_y = self.origin()
@@ -527,6 +597,45 @@ class Desktop(Gtk.Window):
             self.area.move(tile, x, y)
             self.placements[name] = (x, y)
 
+    def on_pointer_press(self, _gesture, _n, x, y):
+        self.menu.hide()
+        self.press_origin = (int(x), int(y))
+        self.press_on_icon = self.icon_at(x, y) is not None
+        self.band_active = False
+
+    def on_pointer_motion(self, controller, x, y):
+        self.cursor_pos = (int(x), int(y))
+        if (self.press_origin is None or self.press_on_icon
+                or self.dragging is not None):
+            return
+        state = controller.get_current_event_state()
+        if not (state & Gdk.ModifierType.BUTTON1_MASK):
+            return
+        x0, y0 = self.press_origin
+        if not self.band_active:
+            if abs(x - x0) < 5 and abs(y - y0) < 5:
+                return
+            self.band_active = True
+            self.selection.clear()
+            self.apply_selection()
+        width, height = self.output_size()
+        x1 = max(0, min(int(x), width - 1))
+        y1 = max(0, min(int(y), height - 1))
+        self.band = (x0, y0, x1, y1)
+        self.selection = self.icons_in_band()
+        self.apply_selection()
+        self.update_band_widget()
+
+    def on_pointer_release(self, _gesture, _n, x, y):
+        if self.band_active:
+            self.band = None
+            self.band_active = False
+            self.update_band_widget()
+        elif self.press_origin is not None and not self.press_on_icon:
+            self.clear_selection()
+        self.press_origin = None
+        self.press_on_icon = False
+
     def on_click(self, _gesture, n_press, _x, _y, name, path):
         if time.monotonic() < self.suppress_click_until:
             return
@@ -536,26 +645,54 @@ class Desktop(Gtk.Window):
 
     # -- drag ------------------------------------------------------------
 
-    def on_drag_begin(self, _gesture, _x, _y, tile, name):
+    def on_drag_begin(self, _gesture, start_x, start_y, tile, name):
         self.dragging = name
         self.drag_moved = False
         self.drag_origin = self.placements.get(name, (0, 0))
         self.drag_pos = self.drag_origin
+        # Gesture offsets are widget-relative and feed back once the tile
+        # moves. Track the pointer in fixed desktop coordinates: prefer the
+        # last motion sample, falling back to the press position.
+        press = (self.drag_origin[0] + int(start_x),
+                 self.drag_origin[1] + int(start_y))
+        if (abs(self.cursor_pos[0] - press[0]) > 24
+                or abs(self.cursor_pos[1] - press[1]) > 24):
+            self.cursor_pos = press
+        self.drag_start_cursor = self.cursor_pos
+        # Dragging a multi-selection moves the whole group by one cell delta.
+        if name in self.selection and len(self.selection) > 1:
+            self.drag_group = sorted(self.selection)
+        else:
+            self.drag_group = [name]
+        if name not in self.selection:
+            self.select(name)
 
-    def on_drag_update(self, _gesture, offset_x, offset_y, tile):
+    def on_drag_update(self, _gesture, _offset_x, _offset_y, tile):
         if self.dragging is None:
             return
-        if abs(offset_x) > 4 or abs(offset_y) > 4:
+        dx = self.cursor_pos[0] - self.drag_start_cursor[0]
+        dy = self.cursor_pos[1] - self.drag_start_cursor[1]
+        if abs(dx) > 4 or abs(dy) > 4:
             self.drag_moved = True
             tile.add_css_class("dragging")
         width, height = self.output_size()
         origin_x, origin_y = self.origin()
         max_x = width - (model.CELL_W - 8) - 4
         max_y = height - (model.CELL_H - 8) - 4
-        x = max(0, min(int(self.drag_origin[0] + offset_x), max_x))
-        y = max(origin_y, min(int(self.drag_origin[1] + offset_y), max_y))
+        x = max(0, min(int(self.drag_origin[0] + dx), max_x))
+        y = max(origin_y, min(int(self.drag_origin[1] + dy), max_y))
         self.area.move(tile, x, y)
         self.drag_pos = (x, y)
+        for other in self.drag_group:
+            if other == self.dragging:
+                continue
+            other_tile = self.buttons.get(other)
+            start = self.placements.get(other)
+            if other_tile is None or start is None:
+                continue
+            ox = max(0, min(int(start[0] + dx), max_x))
+            oy = max(origin_y, min(int(start[1] + dy), max_y))
+            self.area.move(other_tile, ox, oy)
 
     def on_drag_end(self, _gesture, _offset_x, _offset_y, tile, name):
         if self.dragging is None:
@@ -569,7 +706,15 @@ class Desktop(Gtk.Window):
             col, row = model.Placements.cell_at(
                 self.drag_pos[0], self.drag_pos[1], origin_x, origin_y,
                 columns, rows)
-            self.positions.move(name, col, row, columns, rows)
+            start = self.positions.cells.get(name)
+            group = self.drag_group if len(self.drag_group) > 1 else []
+            if group and start is not None:
+                moved_group = self.positions.move_group(
+                    group, col - start[0], row - start[1], columns, rows)
+            else:
+                moved_group = False
+            if not moved_group:
+                self.positions.move(name, col, row, columns, rows)
             self.positions.save()
             # Re-apply every cell: a swap changes the other icon's position too.
             self.apply_cells()
@@ -584,10 +729,6 @@ class Desktop(Gtk.Window):
 
     # -- menus -----------------------------------------------------------
 
-    def on_desktop_press(self, _gesture, _n, _x, _y):
-        self.menu.hide()
-        self.select(None)
-
     def on_desktop_menu(self, _gesture, _n, x, y):
         self.menu.show([
             ("Open Terminal", lambda: self.spawn(["foot"])),
@@ -595,25 +736,32 @@ class Desktop(Gtk.Window):
                 ["env", "GDK_BACKEND=x11", "pcmanfm",
                  os.path.expanduser("~")])),
             ("Settings", lambda: self.spawn(["reich-settings"])),
+            ("Select All", self.select_all),
             ("Reload Icons", self.reload),
             ("Arrange by Name", self.arrange_by_name),
         ], x, y)
 
     def on_icon_menu(self, gesture, _n, x, y, tile, name, path):
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)
-        self.select(name)
+        if name not in self.selection:
+            self.select(name)
+        names = sorted(self.selection) or [name]
+        rows = []
+        if len(names) == 1:
+            rows.append(("Open", lambda: self.open_path(path)))
+            rows.append(("Rename…", lambda: self.open_rename(name, path)))
+        label = ("Move to Trash" if len(names) == 1
+                 else "Move %d Items to Trash" % len(names))
+        rows.append((label, lambda: self.trash_names(names)))
         px, py = self.placements.get(name, (0, 0))
-        self.menu.show([
-            ("Open", lambda: self.open_path(path)),
-            ("Rename…", lambda: self.open_rename(name, path)),
-            ("Move to Trash", lambda: self.trash(name, path)),
-        ], px + x, py + y)
+        self.menu.show(rows, px + x, py + y)
 
     def open_rename(self, name, path):
         px, py = self.placements.get(name, (0, 0))
         self.rename.open(name, path, px, py)
 
     def arrange_by_name(self):
+        self.clear_selection()
         self.positions.cells.clear()
         self.positions.used.clear()
         self.positions.save()
@@ -622,15 +770,21 @@ class Desktop(Gtk.Window):
     def renamed(self, old, new):
         self.positions.rename(old, new)
         self.positions.save()
-        self.selected = None
+        if old in self.selection:
+            self.selection.discard(old)
+            self.selection.add(new)
         self.reload()
 
-    def trash(self, name, path):
-        try:
-            Gio.File.new_for_path(path).trash(None)
-        except GLib.Error:
-            return
-        self.positions.forget(name)
+    def trash_names(self, names):
+        directory = self.desktop_dir()
+        for name in names:
+            try:
+                Gio.File.new_for_path(
+                    os.path.join(directory, name)).trash(None)
+            except GLib.Error:
+                continue
+            self.positions.forget(name)
+            self.selection.discard(name)
         self.positions.save()
         self.reload()
 

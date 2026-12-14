@@ -46,6 +46,16 @@ def main():
         assert again.move("d", 2, 1, 3, 2) == (2, 1)
         assert again.move("d", 99, 99, 3, 2) == (2, 1)
 
+        # Group moves shift a selection and refuse to displace outsiders.
+        group = model.Placements(os.path.join(tmp, "group.json"))
+        group.assign(["a", "b", "c"], 4, 3)
+        assert group.move_group(["a", "b"], 1, 1, 4, 3)
+        assert group.cells["a"] == (1, 1) and group.cells["b"] == (1, 2)
+        assert group.cells["c"] == (0, 2)
+        assert not group.move_group(["a", "b"], -1, 0, 4, 3)
+        assert group.move_group(["a", "b"], -1, -1, 4, 3)
+        assert group.cells["a"] == (0, 0) and group.cells["b"] == (0, 1)
+
         # Rename/forget keep the occupancy map consistent.
         again.rename("a", "z")
         assert again.used[(1, 0)] == "z"

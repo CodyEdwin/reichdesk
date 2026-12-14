@@ -1,5 +1,27 @@
 # Changelog — reichdesk
 
+## 0.24.0 — 2026-12-14
+
+- **Rubber-band multi-selection** on the desktop: drag on empty desktop to
+  select every icon the rectangle touches. The band is a CSS overlay widget
+  (no pycairo dependency) and is driven by press/motion/release rather than a
+  Gtk.GestureDrag, so it cannot steal sequences from icon drags.
+- **Multi-selection actions**: right-clicking a selected icon offers
+  "Move N Items to Trash"; the desktop menu gains Select All. Selection is
+  pruned on reload and rename.
+- **Group moves**: dragging one icon of a multi-selection shifts the whole
+  group by the same cell delta (`Placements.move_group`, with unit tests).
+  Targets occupied by unselected icons abort the group move so it falls back to
+  moving only the dragged tile instead of silently shuffling unrelated icons.
+- Drag tracking now uses the pointer's fixed desktop coordinates instead of
+  widget-relative gesture offsets, which stopped accumulating once the tile
+  followed the cursor.
+- Verified live: band selection, group drag (both icons moved and persisted),
+  multi-trash, single trash, Arrange by Name, and single-icon drag/swap.
+- Limits: Ctrl+click is unavailable because the desktop layer intentionally
+  takes no keyboard focus; multi-select is band or Select All. Group moves do
+  not displace outsiders.
+
 ## 0.23.0 — 2026-12-14
 
 - **XDG autostart**: `reichdesk start` now runs `~/.config/autostart` and

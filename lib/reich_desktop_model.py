@@ -190,6 +190,39 @@ class Placements:
         self.used[target] = name
         return target
 
+    def move_group(self, names, dcol, drow, columns, rows):
+        """Shift a selection by a cell delta; False if it would displace others.
+
+        Targets occupied by members of the selection are fine (they vacate);
+        targets occupied by unselected icons abort the group move so the UI can
+        fall back to moving just the dragged icon.
+        """
+        names = [name for name in names if name in self.cells]
+        if not names:
+            return False
+        cells = {name: self.cells[name] for name in names}
+        cols = [cell[0] for cell in cells.values()]
+        line_rows = [cell[1] for cell in cells.values()]
+        dcol = max(-min(cols), min(dcol, columns - 1 - max(cols)))
+        drow = max(-min(line_rows), min(drow, rows - 1 - max(line_rows)))
+        if dcol == 0 and drow == 0:
+            return True
+        selected = set(names)
+        targets = {name: (cell[0] + dcol, cell[1] + drow)
+                   for name, cell in cells.items()}
+        for target in targets.values():
+            occupant = self.used.get(target)
+            if occupant is not None and occupant not in selected:
+                return False
+        for name in names:
+            old = self.cells[name]
+            if self.used.get(old) == name:
+                del self.used[old]
+        for name, target in targets.items():
+            self.cells[name] = target
+            self.used[target] = name
+        return True
+
     def rename(self, old, new):
         cell = self.cells.pop(old, None)
         if cell is None:
