@@ -1,5 +1,18 @@
 # Changelog — reichdesk
 
+## 0.23.0 — 2026-12-14
+
+- **XDG autostart**: `reichdesk start` now runs `~/.config/autostart` and
+  `/etc/xdg/autostart` entries after the compositor/clients, with user entries
+  overriding system ones by file name. `Hidden`, `OnlyShowIn`/`NotShowIn`
+  (XFCE), `X-GNOME-Autostart-enabled` and `Terminal=true` are honoured; Exec
+  field codes are stripped, and `Terminal=true` apps run in foot. Commands are
+  detached with `setsid`.
+- Verified with a visible test entry (touch executed) and a `Hidden=true` entry
+  (skipped); the system at-spi entry is attempted harmlessly.
+- Limits: no management UI, no per-entry logging, and `TryExec`/`X-GNOME-*`
+  delay keys beyond the enabled flag are ignored.
+
 ## 0.22.0 — 2026-12-14
 
 - **Window operations menu** on server-side (X11) titlebars: right-click opens a

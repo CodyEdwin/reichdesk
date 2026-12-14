@@ -148,6 +148,56 @@ start_reich_comp() {
     (cd "${HOME:-/home/reich}" 2>/dev/null; exec foot) >"$RUNTIME/foot.log" 2>&1 &
 }
 
+# Read one key from the [Desktop Entry] group of a .desktop file.
+desktop_value() {
+    awk -v want="$2" '
+        /^\[/ { section = ($0 == "[Desktop Entry]"); next }
+        section && index($0, want "=") == 1 {
+            sub("^" want "=", ""); print; exit
+        }' "$1" 2>/dev/null
+}
+
+# Start XDG autostart entries: user ~/.config/autostart overrides /etc/xdg,
+# Hidden/OnlyShowIn/NotShowIn/X-GNOME-Autostart-enabled are honoured, field
+# codes are stripped and Terminal=true entries run inside foot.
+start_autostart() {
+    seen=" "
+    for dir in "${HOME:-/home/reich}/.config/autostart" /etc/xdg/autostart; do
+        [ -d "$dir" ] || continue
+        for file in "$dir"/*.desktop; do
+            [ -f "$file" ] || continue
+            base=${file##*/}
+            case "$seen" in *" $base "*) continue ;; esac
+            seen="$seen$base "
+            case "$(desktop_value "$file" Hidden)" in
+                true|True|1) continue ;;
+            esac
+            case "$(desktop_value "$file" X-GNOME-Autostart-enabled)" in
+                false|False|0) continue ;;
+            esac
+            only=$(desktop_value "$file" OnlyShowIn | tr -d ';')
+            if [ -n "$only" ]; then
+                case ",$only," in *,XFCE,*) ;; *) continue ;; esac
+            fi
+            not=$(desktop_value "$file" NotShowIn | tr -d ';')
+            if [ -n "$not" ]; then
+                case ",$not," in *,XFCE,*) continue ;; esac
+            fi
+            exec_line=$(desktop_value "$file" Exec)
+            [ -n "$exec_line" ] || continue
+            cmd=$(printf '%s\n' "$exec_line" |
+                  sed 's/%%/__PERCENT__/g; s/%[a-zA-Z]//g; s/__PERCENT__/%/g')
+            [ -n "$cmd" ] || continue
+            case "$(desktop_value "$file" Terminal)" in
+                true|True|1)
+                    setsid foot -e sh -c "$cmd" >/dev/null 2>&1 & ;;
+                *)
+                    setsid sh -c "$cmd" >/dev/null 2>&1 & ;;
+            esac
+        done
+    done
+}
+
 start() {
     mkdir -p "$RUNTIME" "$(dirname "$CONF")" 2>/dev/null || true
     chmod 700 "$RUNTIME" 2>/dev/null || true
@@ -168,6 +218,7 @@ start() {
         start_sway
     fi
 
+    start_autostart
     wayvnc -r 127.0.0.1 "$PORT" >"$VNC_LOG" 2>&1 &
     echo $! > "$VNC_PID"
     sleep 2
