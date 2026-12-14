@@ -1,5 +1,22 @@
 # Changelog — reichdesk
 
+## 0.28.0 — 2026-12-14
+
+- **Milestone: real xdg-popup support.** Popups previously crashed the
+  compositor on first use (`wlr_xdg_surface_schedule_configure: assertion
+  'surface->initialized' failed`): the popup was unconstrained before the
+  initial configure. Positioning/unconstraining now happens on map and
+  reposition when the xdg surface is initialized.
+- Popups that requested a seat grab receive keyboard focus on map, so Escape
+  and keyboard interaction work; focus is restored to the parent popup/toplevel
+  on destroy. wlroots' pointer grab is honoured: clicking the panel while a
+  popover is open dismisses it and does not activate the panel control.
+- Verified with a GTK4 MenuButton/Popover: menu renders (no crash), item
+  selection works, Escape closes, outside clicks are dismissed without
+  activating the clicked surface.
+- Limits: popups are re-unconstrained on map/reposition only (no live
+  follow when the parent moves); text-input remains absent.
+
 ## 0.27.4 — 2026-12-14
 
 - **Fixed desktop notifications**: `Notifications` never stored the application,

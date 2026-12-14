@@ -12,7 +12,8 @@
  *  - layer surfaces are configured once after creation (no commit loop)
  *  - fixed 1280x800 first output; multi-output is intentionally out of scope
  *  - window management lives here (like xfwm4), not in a separate process
- *  - no xdg-popups, server-side titlebars or text-input yet
+ *  - xdg-shell/layer-shell, XWayland, xdg-popups (with grabs), server-side
+ *    X11 titlebars, notifications/tray; text-input is still missing
  */
 #define _POSIX_C_SOURCE 200809L
 
@@ -1144,6 +1145,7 @@ struct popup_view {
     struct server *server;
     struct wlr_xdg_popup *popup;
     struct wlr_scene_tree *tree;
+    struct wl_listener map;
     struct wl_listener commit;
     struct wl_listener reposition;
     struct wl_listener destroy;
@@ -1170,10 +1172,28 @@ static struct wlr_scene_tree *tree_for_surface(struct server *s,
 }
 
 static void popup_position(struct popup_view *pv) {
+    /* Scheduling a popup configure before xdg_surface.initialized aborts in
+     * wlroots; the initial configure is the compositor's job only once the
+     * client has committed the positioner. Position/unconstrain on map, when
+     * the surface is ready. */
+    if (!pv->popup->base->initialized) {
+        return;
+    }
     struct wlr_box geo = pv->popup->current.geometry;
     wlr_scene_node_set_position(&pv->tree->node, geo.x, geo.y);
     struct wlr_box box = workarea(pv->server);
     wlr_xdg_popup_unconstrain_from_box(pv->popup, &box);
+}
+
+static void popup_map(struct wl_listener *listener, void *data) {
+    struct popup_view *pv = wl_container_of(listener, pv, map);
+    popup_position(pv);
+    /* A popup that requested a grab (menus, popovers) needs keyboard focus so
+     * Escape and keyboard navigation work; the parent window stays the
+     * focused_view for stacking/active styling. */
+    if (pv->popup->seat != NULL) {
+        focus_surface(pv->server, pv->popup->base->surface);
+    }
 }
 
 static void popup_commit(struct wl_listener *listener, void *data) {
@@ -1188,6 +1208,19 @@ static void popup_reposition(struct wl_listener *listener, void *data) {
 
 static void popup_destroy(struct wl_listener *listener, void *data) {
     struct popup_view *pv = wl_container_of(listener, pv, destroy);
+    struct server *server = pv->server;
+    struct wlr_surface *surface = pv->popup->base->surface;
+    if (server->focused == surface) {
+        struct wlr_surface *parent = pv->popup->parent;
+        if (parent != NULL) {
+            focus_surface(server, parent);
+        } else if (server->focused_view != NULL) {
+            focus_surface(server, server->focused_view->surface);
+        } else {
+            focus_surface(server, NULL);
+        }
+    }
+    wl_list_remove(&pv->map.link);
     wl_list_remove(&pv->commit.link);
     wl_list_remove(&pv->reposition.link);
     wl_list_remove(&pv->destroy.link);
@@ -1219,9 +1252,11 @@ static void server_new_xdg_popup(struct wl_listener *listener, void *data) {
         return;
     }
     popup->base->data = pv->tree;
+    pv->map.notify = popup_map;
     pv->commit.notify = popup_commit;
     pv->reposition.notify = popup_reposition;
     pv->destroy.notify = popup_destroy;
+    wl_signal_add(&popup->base->surface->events.map, &pv->map);
     wl_signal_add(&popup->base->surface->events.commit, &pv->commit);
     wl_signal_add(&popup->events.reposition, &pv->reposition);
     wl_signal_add(&popup->events.destroy, &pv->destroy);
