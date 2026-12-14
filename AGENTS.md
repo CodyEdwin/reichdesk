@@ -48,6 +48,8 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.30.2 — terminal logo (purple window + green `>_`) replaces the first mark;
+  circular orb variant; icon set installed; Android vector mirrored.
 - 0.30.1 — Start menu: no dim, compact card, reliable close paths, keyboard
   focus before realization; reich-display drains input before frame writes
   (transient key loss fixed).

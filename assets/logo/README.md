@@ -1,11 +1,13 @@
 # ReichArch logo
 
-Retro purple / black / green mark: a neon gateway over a scanline sun.
+Retro purple / black / green mark: a terminal window with a green `>_` prompt.
+The circular orb is a simplified version for the 24 px panel button.
 
 | File | Use |
 | --- | --- |
-| `reicharch.svg` | master app icon (rounded square) |
-| `reicharch-orb.svg` | circular Start orb / avatar |
+| `reicharch.svg` | master app icon (rounded square, terminal mark) |
+| `reicharch-orb.svg` | circular Start orb / avatar (simplified terminal) |
+| `concepts/` | alternative directions considered (monogram, terminal, hex, arch) |
 | `png/reicharch-*.png` | rendered sizes for the OS and app |
 | `render.sh` | reproduce the PNGs with `rsvg-convert` |
 

@@ -1,5 +1,14 @@
 # Changelog — reichdesk
 
+## 0.30.2 — 2026-12-14
+
+- Replaced the initial gateway/sun mark with the chosen **terminal** identity:
+  purple terminal window, green `>_` prompt, black/purple background. The
+  circular Start orb is a simplified terminal so it reads at 24 px.
+- Rendered the full icon set (`assets/logo`), installed it to hicolor/pixmaps,
+  and mirrored the vector for the Android launcher icon.
+- Alternative concepts are kept in `assets/logo/concepts/` for reference.
+
 ## 0.30.1 — 2026-12-14
 
 - Start menu fixes: no full-screen dim (Windows 7 doesn't dim); the menu is a

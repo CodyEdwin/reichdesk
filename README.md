@@ -47,7 +47,8 @@ events back; there is no RFB/VNC encoding in the path.
 - **Hacker theme**: black `#08040f`, purple `#7b2cbf`, phosphor green
   `#3ddc84` across the panel, taskbar, menus, notifications, X11 titlebars,
   launcher, Start menu and Settings; the wallpaper adds a purple glow,
-  scanlines and a green horizon. The logo lives in `assets/logo/`.
+  scanlines and a green horizon. The logo (a purple terminal with a green
+  `>_` prompt) lives in `assets/logo/`.
 - The ReichArch Android app has a native **Java viewer** (`DesktopActivity`,
   `NativeDesktopView`/`NativeDesktopClient`); frames are copied into one
   ARGB_8888 bitmap with the BGRA/RGBA swap done by a colour matrix at draw
