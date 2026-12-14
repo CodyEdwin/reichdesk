@@ -115,6 +115,9 @@ struct server {
     struct wl_event_source *ipc_source;
     struct wl_list ipc_clients;
     struct grab grab;
+    /* Menu-initiated move/resize follows the pointer after the selecting
+     * click is released and commits on the next click; Escape cancels. */
+    bool grab_sticky;
     bool consumed_keys[256];
     struct view *last_title_view;
     uint32_t last_title_ms;
@@ -534,6 +537,7 @@ static void view_unregister(struct view *v) {
         s->grab.view = NULL;
         s->grab.move = false;
         s->grab.resize = false;
+        s->grab_sticky = false;
     }
     bool was_focused = s->focused_view == v;
     if (v->link.prev != NULL) {
@@ -1963,12 +1967,11 @@ static void grab_motion(struct server *server) {
     int dx = (int)(server->cursor->x - g->cx);
     int dy = (int)(server->cursor->y - g->cy);
     if (g->move) {
-        struct wlr_box box;
-        wlr_output_layout_get_box(server->output_layout, NULL, &box);
+        struct wlr_box box = workarea(server);
         int x = g->sx + dx;
         int y = g->sy + dy;
-        /* Keep enough of the frame reachable and the titlebar on-screen, so a
-         * window cannot be dragged somewhere it can never be grabbed again. */
+        /* Keep the frame reachable and the titlebar inside the workarea, so a
+         * window cannot be dragged behind the panel (top or bottom). */
         int min_x = box.x - g->sw + 120;
         int max_x = box.x + box.width - 120;
         if (min_x > max_x) {
@@ -2020,6 +2023,26 @@ static void grab_motion(struct server *server) {
             y -= 100 - h;
         }
         h = 100;
+    }
+    /* Do not let a resize disappear behind the panel or off the output. */
+    struct wlr_box wa = workarea(server);
+    if (w > wa.width) {
+        w = wa.width;
+    }
+    if (h > wa.height) {
+        h = wa.height;
+    }
+    if (x < wa.x) {
+        x = wa.x;
+    }
+    if (y < wa.y) {
+        y = wa.y;
+    }
+    if (x + w > wa.x + wa.width) {
+        x = wa.x + wa.width - w;
+    }
+    if (y + h > wa.y + wa.height) {
+        y = wa.y + wa.height - h;
     }
     view_set_geometry(g->view, x, y, w, h);
 }
@@ -2096,6 +2119,14 @@ static void cursor_button(struct wl_listener *listener, void *data) {
                 case WINDOWMENU_MINIMIZE:
                     view_minimize(v);
                     break;
+                case WINDOWMENU_MOVE:
+                    start_move(v);
+                    server->grab_sticky = true;
+                    break;
+                case WINDOWMENU_RESIZE:
+                    start_resize(v, WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM);
+                    server->grab_sticky = true;
+                    break;
                 case WINDOWMENU_CLOSE:
                     view_close(v);
                     break;
@@ -2110,6 +2141,15 @@ static void cursor_button(struct wl_listener *listener, void *data) {
 
     if (g->view != NULL) {
         if (event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
+            if (!server->grab_sticky) {
+                g->view = NULL;
+                g->move = false;
+                g->resize = false;
+            }
+        } else if (event->state == WL_POINTER_BUTTON_STATE_PRESSED
+                   && server->grab_sticky) {
+            /* Click to commit a menu-initiated move/resize. */
+            server->grab_sticky = false;
             g->view = NULL;
             g->move = false;
             g->resize = false;
@@ -2372,6 +2412,22 @@ static void keyboard_key(struct wl_listener *listener, void *data) {
     bool pressed = event->state == WL_KEYBOARD_KEY_STATE_PRESSED;
     unsigned idx = event->keycode & 0xff;
 
+    if (pressed && server->grab.view != NULL && server->grab_sticky
+            && server->keyboard != NULL) {
+        xkb_keysym_t sym = xkb_state_key_get_one_sym(
+            server->keyboard->xkb_state, event->keycode + 8);
+        if (sym == XKB_KEY_Escape) {
+            struct view *v = server->grab.view;
+            view_set_geometry(v, server->grab.sx, server->grab.sy,
+                              server->grab.sw, server->grab.sh);
+            server->grab_sticky = false;
+            server->grab.view = NULL;
+            server->grab.move = false;
+            server->grab.resize = false;
+            server->consumed_keys[idx] = true;
+            return;
+        }
+    }
     if (pressed && windowmenu_is_open(server->windowmenu)
             && server->keyboard != NULL) {
         xkb_keysym_t sym = xkb_state_key_get_one_sym(

@@ -17,8 +17,10 @@ enum windowmenu_action {
     WINDOWMENU_NONE = -1,
     WINDOWMENU_TOGGLE_MAXIMIZE = 0,
     WINDOWMENU_MINIMIZE = 1,
-    WINDOWMENU_CLOSE = 2,
-    WINDOWMENU_ITEMS = 3,
+    WINDOWMENU_MOVE = 2,
+    WINDOWMENU_RESIZE = 3,
+    WINDOWMENU_CLOSE = 4,
+    WINDOWMENU_ITEMS = 5,
 };
 
 struct windowmenu;

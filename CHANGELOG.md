@@ -1,5 +1,19 @@
 # Changelog — reichdesk
 
+## 0.27.1 — 2026-12-14
+
+- **Window menu Move/Resize**: the menu now exposes Move and Resize again,
+  implemented as sticky compositor grabs — selecting one keeps the window
+  following the pointer after the click is released, the next click commits,
+  and Escape restores the original geometry. Verified move, resize, commit and
+  cancel.
+- Window move and resize are clamped to the panel-aware workarea, so titles
+  cannot be dragged behind a top/bottom panel and resizes stop at the panel edge.
+- Version policy: patch releases (0.27.x) for incremental work, minor releases
+  only at milestones.
+- Limits: no keyboard move/resize (arrow keys) yet; Move/Resize applies to
+  X11/server-decorated windows.
+
 ## 0.27.0 — 2026-12-14
 
 - **Fixed modifier state for every client**: `keyboard_modifiers` passed the

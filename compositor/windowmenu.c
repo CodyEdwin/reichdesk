@@ -80,6 +80,10 @@ static const char *item_label(bool maximized, int index) {
         return maximized ? "Restore" : "Maximize";
     case WINDOWMENU_MINIMIZE:
         return "Minimize";
+    case WINDOWMENU_MOVE:
+        return "Move";
+    case WINDOWMENU_RESIZE:
+        return "Resize";
     case WINDOWMENU_CLOSE:
         return "Close";
     default:

@@ -88,7 +88,9 @@ shell/                  reich-shell (layer-shell client) — phase 3
 ## Release
 
 Tag `vX.Y.Z`, keep `CHANGELOG.md` current, and sync the integration bits into
-`ReichArch` (app assets/Java).
+`ReichArch` (app assets/Java). Version policy: increment the **patch** (0.27.x)
+for incremental work and fixes; increment the **minor** only when a milestone
+is reached. Never bump the major version.
 
 ## Font policy
 
