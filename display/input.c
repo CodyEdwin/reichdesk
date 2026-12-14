@@ -171,14 +171,18 @@ void input_handle(struct server *s, const uint32_t msg[5]) {
 		input_motion(s, (int32_t)msg[1], (int32_t)msg[2]);
 		/* The compositor cursor is not scene damage; ask the main loop for
 		 * a fresh frame (rate-limited) so the pointer stays visible. */
-		s->force_capture = true;
+		if (s->overlay_cursor) {
+			s->force_capture = true;
+		}
 		break;
 	case 2:
 		input_button(s, msg[1], msg[2] != 0);
 		break;
 	case 3:
 		input_axis(s, msg[1], (int32_t)msg[2]);
-		s->force_capture = true;
+		if (s->overlay_cursor) {
+			s->force_capture = true;
+		}
 		break;
 	case 4:
 		input_key(s, msg[1], msg[2] != 0);
@@ -188,6 +192,9 @@ void input_handle(struct server *s, const uint32_t msg[5]) {
 		break;
 	case 6:
 		input_modifiers(s, msg[1]);
+		break;
+	case 8:
+		s->overlay_cursor = msg[1] != 0;
 		break;
 	default:
 		break;

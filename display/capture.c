@@ -118,7 +118,7 @@ bool capture_start(struct server *s, enum capture_mode mode) {
 	}
 	fr->server = s;
 	fr->obj = zwlr_screencopy_manager_v1_capture_output(
-		s->screencopy, 1, s->output);
+		s->screencopy, s->overlay_cursor ? 1 : 0, s->output);
 	if (fr->obj == NULL) {
 		free(fr);
 		s->mode = CAPTURE_IDLE;

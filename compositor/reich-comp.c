@@ -63,8 +63,8 @@
 #include "windowmenu.h"
 #include <wlr/util/log.h>
 
-#define OUTPUT_W 1280
-#define OUTPUT_H 800
+#define OUTPUT_W 1534
+#define OUTPUT_H 720
 #define WINDOW_W 900
 #define WINDOW_H 620
 #define WORKSPACES 4

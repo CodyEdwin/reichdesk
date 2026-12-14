@@ -18,6 +18,7 @@
  *     type 5 char     a=Unicode code point (US layout)
  *     type 6 mods     a=XKB modifier mask (Shift 1, Lock 2, Ctrl 4,
  *                     Alt 8, Num 16, Super 64); sent before key events
+ *     type 8 overlay  a=1 composite the cursor into frames / a=0 no cursor
  */
 
 #ifndef REICH_DISPLAY_H
@@ -106,6 +107,7 @@ struct server {
 	uint64_t retry_at_ms;
 	uint64_t next_capture_ms;
 	bool force_capture;
+	bool overlay_cursor;
 	uint32_t seq;
 
 	bool running;

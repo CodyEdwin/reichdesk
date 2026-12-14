@@ -1,5 +1,20 @@
 # Changelog — reichdesk
 
+## 0.30.6 — 2026-12-14
+
+- **Desktop matches the phone view**: the headless output is now 1534x720 (the
+  app's landscape surface) instead of 1280x800, so the desktop fills the viewer
+  with no letterbox. Panel, workarea and window layout adapt.
+- Cursor overlay is controlled by the app (protocol type 8). It defaults to
+  **off**, so Android's pointer is the only cursor and can leave the viewer;
+  the app's 🖱/M toggle enables the composited desktop cursor with real shapes.
+- Motion frames are requested only while the overlay is enabled, keeping idle
+  and non-cursor use light.
+- Limits: the output size is compile-time fixed to this phone's app view;
+  runtime output sizing (IPC/config) is the next step for a portable Arch
+  desktop. The 70 px right strip in screenshots is the device cutout area
+  outside the app window.
+
 ## 0.30.5 — 2026-12-14
 
 - **Full desktop cursors**: an Adwaita xcursor manager plus the seat's

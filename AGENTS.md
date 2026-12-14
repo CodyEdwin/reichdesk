@@ -48,6 +48,9 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.30.6 — output 1534x720 to fill the phone; app-controlled cursor overlay
+  (default off; 🖱/M toggle for immersive shapes); motion frames only while
+  overlay is on.
 - 0.30.5 — full cursors (xcursor + client surfaces + overlay, resize/fleur
   shapes), 30 fps cursor frames, drag-to-edge maximize/half snapping;
   titlebar double-click verified.
