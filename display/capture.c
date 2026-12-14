@@ -118,7 +118,7 @@ bool capture_start(struct server *s, enum capture_mode mode) {
 	}
 	fr->server = s;
 	fr->obj = zwlr_screencopy_manager_v1_capture_output(
-		s->screencopy, OUTPUT_INDEX, s->output);
+		s->screencopy, 1, s->output);
 	if (fr->obj == NULL) {
 		free(fr);
 		s->mode = CAPTURE_IDLE;
@@ -145,11 +145,6 @@ void capture_client_added(struct server *s) {
 
 void capture_clients_gone(struct server *s) {
 	capture_abort(s);
-}
-
-bool capture_retry_due(struct server *s, uint64_t now_ms_now) {
-	return s->frame == NULL && s->client_count > 0 &&
-	       s->mode == CAPTURE_IDLE && now_ms_now >= s->retry_at_ms;
 }
 
 void capture_cleanup(struct server *s) {

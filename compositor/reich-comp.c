@@ -53,6 +53,7 @@
 #include <wlr/types/wlr_virtual_keyboard_v1.h>
 #include <wlr/types/wlr_virtual_pointer_v1.h>
 #include <wlr/types/wlr_xdg_output_v1.h>
+#include <wlr/types/wlr_xcursor_manager.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/xwayland.h>
 
@@ -169,6 +170,12 @@ struct server {
     struct wl_listener cursor_button;
     struct wl_listener cursor_axis;
     struct wl_listener cursor_frame;
+    struct wlr_xcursor_manager *xcursor_manager;
+    struct wl_listener seat_request_cursor;
+    struct wlr_surface *client_cursor;
+    double client_cursor_hx, client_cursor_hy;
+    struct wl_listener client_cursor_destroy;
+    bool wm_cursor;
 };
 
 struct ipc_client {
@@ -274,6 +281,7 @@ struct x11_view {
 };
 
 static void focus_surface(struct server *server, struct wlr_surface *surface);
+static uint32_t resize_edges_at(struct server *s, struct view *v);
 static void ipc_broadcast(struct server *server);
 static void view_set_fullscreen(struct view *v, bool on);
 static void view_identity(struct view *v, char *app, size_t app_size,
@@ -2093,6 +2101,102 @@ static void pointer_local(struct server *server, double *sx, double *sy) {
     *sy = server->cursor->y - server->pointer_origin_y;
 }
 
+static void client_cursor_destroyed(struct wl_listener *listener, void *data);
+
+/* Give the pointer the client's requested cursor (text I-beam, link hand, its
+ * own resize cursors) unless the window manager is overriding it for a
+ * server-side titlebar or resize edge. */
+static void cursor_restore(struct server *s) {
+    s->wm_cursor = false;
+    if (s->client_cursor != NULL) {
+        wlr_cursor_set_surface(s->cursor, s->client_cursor,
+                               s->client_cursor_hx, s->client_cursor_hy);
+    } else if (s->xcursor_manager != NULL) {
+        wlr_cursor_set_xcursor(s->cursor, s->xcursor_manager, "left_ptr");
+    }
+}
+
+static void cursor_wm(struct server *s, const char *name) {
+    if (s->xcursor_manager == NULL) {
+        return;
+    }
+    s->wm_cursor = true;
+    wlr_cursor_set_xcursor(s->cursor, s->xcursor_manager, name);
+}
+
+static void seat_request_cursor(struct wl_listener *listener, void *data) {
+    struct server *s = wl_container_of(listener, s, seat_request_cursor);
+    struct wlr_seat_pointer_request_set_cursor_event *event = data;
+    if (event->seat_client != s->seat->pointer_state.focused_client) {
+        return;
+    }
+    if (s->client_cursor != NULL) {
+        wl_list_remove(&s->client_cursor_destroy.link);
+        s->client_cursor = NULL;
+    }
+    s->client_cursor = event->surface;
+    s->client_cursor_hx = event->hotspot_x;
+    s->client_cursor_hy = event->hotspot_y;
+    if (s->client_cursor != NULL) {
+        s->client_cursor_destroy.notify = client_cursor_destroyed;
+        wl_signal_add(&s->client_cursor->events.destroy,
+                      &s->client_cursor_destroy);
+    }
+    if (!s->wm_cursor) {
+        cursor_restore(s);
+    }
+}
+
+static void client_cursor_destroyed(struct wl_listener *listener, void *data) {
+    (void)data;
+    struct server *s = wl_container_of(listener, s, client_cursor_destroy);
+    wl_list_remove(&s->client_cursor_destroy.link);
+    s->client_cursor = NULL;
+    if (!s->wm_cursor) {
+        cursor_restore(s);
+    }
+}
+
+/* Pick the cursor shape for server-decorated windows: resize arrows on the
+ * edges and a move cursor on the titlebar. Everything else (text fields, links,
+ * CSD edges) keeps the client's cursor. */
+static void update_cursor_shape(struct server *s) {
+    double rx = 0, ry = 0;
+    struct wlr_scene_node *node = wlr_scene_node_at(
+        &s->scene->tree.node, s->cursor->x, s->cursor->y, &rx, &ry);
+    struct view *v = view_at_node(s, node);
+    if (v != NULL && view_is_decorated(v)) {
+        uint32_t edges = resize_edges_at(s, v);
+        if (edges != 0) {
+            const char *name = "left_ptr";
+            if ((edges & WLR_EDGE_LEFT) && (edges & WLR_EDGE_BOTTOM)) {
+                name = "bottom_left_corner";
+            } else if ((edges & WLR_EDGE_RIGHT) &&
+                       (edges & WLR_EDGE_BOTTOM)) {
+                name = "bottom_right_corner";
+            } else if (edges & WLR_EDGE_LEFT) {
+                name = "sb_h_double_arrow";
+            } else if (edges & WLR_EDGE_RIGHT) {
+                name = "sb_h_double_arrow";
+            } else if (edges & WLR_EDGE_BOTTOM) {
+                name = "sb_v_double_arrow";
+            }
+            cursor_wm(s, name);
+            return;
+        }
+        if (s->cursor->y >= v->y &&
+            s->cursor->y < v->y + DECOR_HEIGHT) {
+            struct x11_view *xv = v->impl;
+            double lx = s->cursor->x - v->x;
+            double ly = s->cursor->y - v->y;
+            enum decor_button button = decor_button_at(xv->decor, lx, ly);
+            cursor_wm(s, button == DECOR_BUTTON_NONE ? "fleur" : "pointer");
+            return;
+        }
+    }
+    cursor_restore(s);
+}
+
 /* Recompute pointer focus from the scene under the cursor. Enters/leaves only
  * when the surface changes, which keeps clients from seeing duplicate enter
  * events on every motion. */
@@ -2375,6 +2479,7 @@ static void pointer_motion(struct server *server, uint32_t time_msec) {
         return;
     }
     struct wlr_surface *surface = pointer_update_focus(server, &sx, &sy);
+    update_cursor_shape(server);
     if (surface != NULL) {
         wlr_seat_pointer_notify_motion(server->seat, time_msec, sx, sy);
     }
@@ -2470,6 +2575,25 @@ static uint32_t resize_edges_at(struct server *s, struct view *v) {
     return edges;
 }
 
+/* Windows-style drag-to-edge: release at the top edge maximizes, the left or
+ * right edge takes half the workarea. Called when a move grab finishes. */
+static void snap_on_release(struct server *s, struct view *v) {
+    if (v == NULL) {
+        return;
+    }
+    struct wlr_box wa = workarea(s);
+    int threshold = 12;
+    int x = (int)s->cursor->x;
+    int y = (int)s->cursor->y;
+    if (y <= wa.y + threshold) {
+        view_maximize(v);
+    } else if (x <= wa.x + threshold) {
+        view_snap(v, 0);
+    } else if (x >= wa.x + wa.width - threshold) {
+        view_snap(v, 1);
+    }
+}
+
 static void cursor_button(struct wl_listener *listener, void *data) {
     struct server *server = wl_container_of(listener, server, cursor_button);
     struct wlr_pointer_button_event *event = data;
@@ -2534,6 +2658,9 @@ static void cursor_button(struct wl_listener *listener, void *data) {
             }
             g->press_delivered = false;
             if (!server->grab_sticky) {
+                if (g->move && g->view != NULL) {
+                    snap_on_release(server, g->view);
+                }
                 g->view = NULL;
                 g->move = false;
                 g->resize = false;
@@ -3048,6 +3175,18 @@ int main(int argc, char **argv) {
         WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
     server.cursor = wlr_cursor_create();
     wlr_cursor_attach_output_layout(server.cursor, server.output_layout);
+    server.xcursor_manager = wlr_xcursor_manager_create("Adwaita", 24);
+    if (server.xcursor_manager == NULL) {
+        server.xcursor_manager = wlr_xcursor_manager_create(NULL, 24);
+    }
+    if (server.xcursor_manager != NULL) {
+        wlr_xcursor_manager_load(server.xcursor_manager, 1);
+        wlr_cursor_set_xcursor(server.cursor, server.xcursor_manager,
+                               "left_ptr");
+    }
+    server.seat_request_cursor.notify = seat_request_cursor;
+    wl_signal_add(&server.seat->events.request_set_cursor,
+                  &server.seat_request_cursor);
 
     server.xwayland = wlr_xwayland_create(server.display, server.compositor,
                                           false);

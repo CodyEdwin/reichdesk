@@ -55,8 +55,12 @@ events back; there is no RFB/VNC encoding in the path.
   ARGB_8888 bitmap with the BGRA/RGBA swap done by a colour matrix at draw
   time. Tapping the desktop tile opens the live session.
 - Input: touch drag = left drag, long press = right click, two-finger drag =
-  scroll; Bluetooth/USB mouse hover/buttons/scroll; hardware keycodes with
-  explicit XKB modifier masks (Shift/Ctrl/Alt/Super).
+  scroll; Bluetooth/USB mouse hover/buttons/scroll with Android pointer capture
+  (the system arrow is hidden; the compositor's real cursor shape is shown);
+  hardware keycodes with explicit XKB modifier masks (Shift/Ctrl/Alt/Super).
+- Window management: drag to the top edge to maximize, left/right edges for
+  half-screen, titlebar double-click to maximize/restore, resize arrows on
+  server-decorated edges.
 - Verified: frames and input end-to-end through the app (launcher, workspace
   switching, typing, taskbar menus).
 

@@ -1,5 +1,22 @@
 # Changelog — reichdesk
 
+## 0.30.5 — 2026-12-14
+
+- **Full desktop cursors**: an Adwaita xcursor manager plus the seat's
+  `request_set_cursor` path (text I-beam, link/pointer hands, client CSD
+  resize cursors). Server-decorated X11 windows override with resize arrows on
+  the edges/corners and the 4-way `fleur` on the titlebar; everything else
+  keeps the client cursor.
+- `reich-display` captures with `overlay_cursor` and requests an immediate
+  frame on pointer motion, so the real cursor shape is visible in the app.
+  Captures are capped at ~30 fps (measured 25 fps under a 156 Hz motion flood).
+- **Windows-style drag-to-edge snapping**: releasing a move at the top edge
+  maximizes, at the left/right edges snaps to half the workarea. Verified.
+- Titlebar double-click maximize/restore verified for both X11 and CSD
+  windows.
+- Limits: no snap preview while dragging; no top-edge resize (the titlebar owns
+  it); pointer capture hides Android's system pointer while active.
+
 ## 0.30.4 — 2026-12-14
 
 - **Fixed the global pointer freeze.** Dragging a client-side-decorated window

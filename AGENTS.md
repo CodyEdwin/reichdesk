@@ -48,6 +48,9 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.30.5 — full cursors (xcursor + client surfaces + overlay, resize/fleur
+  shapes), 30 fps cursor frames, drag-to-edge maximize/half snapping;
+  titlebar double-click verified.
 - 0.30.4 — fixed the global pointer freeze after CSD headerbar drags
   (`request_move` grab release/pointer_down accounting + button guard);
   verified through direct and app input.

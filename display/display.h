@@ -38,6 +38,7 @@
 #define HELLO_MAGIC 0x52434844u /* "RCHD" */
 #define PROTOCOL_VERSION 1u
 #define RETRY_MS 500u
+#define MAX_FPS 30
 #define OUTPUT_INDEX 0
 
 enum capture_mode {
@@ -103,6 +104,8 @@ struct server {
 	bool frame_ready_send;
 	enum capture_mode mode;
 	uint64_t retry_at_ms;
+	uint64_t next_capture_ms;
+	bool force_capture;
 	uint32_t seq;
 
 	bool running;
@@ -114,7 +117,6 @@ void capture_attach_listener(struct frame_ctx *fr);
 void capture_abort(struct server *s);
 void capture_client_added(struct server *s);
 void capture_clients_gone(struct server *s);
-bool capture_retry_due(struct server *s, uint64_t now_ms);
 void capture_cleanup(struct server *s);
 
 /* net.c */

@@ -114,12 +114,20 @@ static int run(struct server *s) {
 		}
 
 		int timeout = -1;
-		if (s->frame == NULL && s->client_count > 0 &&
-		    s->mode == CAPTURE_IDLE) {
+		if (s->client_count > 0) {
 			uint64_t now = now_ms();
-			timeout = s->retry_at_ms > now
-					  ? (int)(s->retry_at_ms - now)
-					  : 0;
+			if (s->frame == NULL) {
+				uint64_t due = s->next_capture_ms;
+				if (s->retry_at_ms > due) {
+					due = s->retry_at_ms;
+				}
+				timeout = due > now ? (int)(due - now) : 0;
+			} else if (s->force_capture &&
+				   s->mode == CAPTURE_DAMAGE) {
+				timeout = s->next_capture_ms > now
+						  ? (int)(s->next_capture_ms - now)
+						  : 0;
+			}
 		}
 
 		int n = poll(fds, (nfds_t)nfds, timeout);
@@ -169,12 +177,27 @@ static int run(struct server *s) {
 		if (s->frame_ready_send) {
 			s->frame_ready_send = false;
 			net_send_frame(s);
-			if (s->client_count > 0) {
-				capture_start(s, CAPTURE_DAMAGE);
-			}
+			s->next_capture_ms = now_ms() + 1000u / MAX_FPS;
 		}
-		if (capture_retry_due(s, now_ms())) {
-			capture_start(s, CAPTURE_DAMAGE);
+		if (s->client_count > 0) {
+			uint64_t now = now_ms();
+			if (s->frame == NULL) {
+				if (now >= s->next_capture_ms &&
+				    now >= s->retry_at_ms) {
+					bool copy = s->force_capture;
+					s->force_capture = false;
+					capture_start(s, copy ? CAPTURE_COPY
+							      : CAPTURE_DAMAGE);
+				}
+			} else if (s->force_capture &&
+				   s->mode == CAPTURE_DAMAGE &&
+				   now >= s->next_capture_ms) {
+				/* Motion while a damage wait is pending: replace it with
+				 * an immediate frame that contains the moved cursor. */
+				capture_abort(s);
+				s->force_capture = false;
+				capture_start(s, CAPTURE_COPY);
+			}
 		}
 	}
 	return 0;
