@@ -24,6 +24,8 @@
 #include "display.h"
 #include "util.h"
 
+static bool client_drain(struct client *c);
+
 static void client_mark_dead(struct client *c) {
 	if (c->dead) {
 		return;
@@ -118,6 +120,9 @@ void net_writable(struct client *c) {
 		if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
 			return;
 		}
+		/* The peer may have sent a final key/click before closing; keep
+		 * that input instead of losing it to the socket error. */
+		client_drain(c);
 		client_mark_dead(c);
 		return;
 	}
@@ -196,7 +201,9 @@ void net_accept(struct server *s) {
 	}
 }
 
-void net_readable(struct client *c) {
+/* Consume complete 20-byte input messages without blocking. Returns false
+ * when the peer closed or errored (the caller then marks it dead). */
+static bool client_drain(struct client *c) {
 	for (;;) {
 		ssize_t n = recv(c->fd, c->in + c->in_len,
 				 sizeof(c->in) - c->in_len, MSG_DONTWAIT);
@@ -216,17 +223,21 @@ void net_readable(struct client *c) {
 			continue;
 		}
 		if (n == 0) {
-			client_mark_dead(c);
-			return;
+			return false;
 		}
 		if (errno == EINTR) {
 			continue;
 		}
 		if (errno == EAGAIN || errno == EWOULDBLOCK) {
-			return;
+			return true;
 		}
+		return false;
+	}
+}
+
+void net_readable(struct client *c) {
+	if (!client_drain(c)) {
 		client_mark_dead(c);
-		return;
 	}
 }
 

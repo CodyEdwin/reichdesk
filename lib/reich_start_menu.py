@@ -1,9 +1,15 @@
 """Windows 7-style Start menu widget, hosted by the panel or a standalone app.
 
-The window is created once and hidden/shown, matching the panel's session and
-task menus: recreating layer surfaces per click was unreliable, while a single
-hidden surface always remaps. `reich_apps` supplies the program list; the panel
-owns the orb and calls `toggle()`.
+The surface is created once and hidden/shown. It is a compact card under the
+panel (no full-screen dim), like the Windows 7 menu:
+
+* the orb toggles it (the panel stays clickable),
+* Escape / the header ✕ / any action closes it,
+* moving the pointer out of the card closes it,
+* losing keyboard focus closes it.
+
+There is deliberately no full-screen scrim: a layer surface that swallows the
+whole output can trap the session if a close handler ever fails.
 """
 
 import getpass
@@ -16,7 +22,7 @@ import gi
 gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gtk4LayerShell", "1.0")
-from gi.repository import Gdk, Gtk, Gtk4LayerShell as LayerShell
+from gi.repository import Gdk, GLib, Gtk, Gtk4LayerShell as LayerShell
 
 import reich_apps
 import reich_ui
@@ -77,6 +83,8 @@ class StartMenu:
         self.list = None
         self.list_scroll = None
         self.power_pop = None
+        self._leave_source = 0
+        self._was_active = False
 
     # ------------------------------------------------------------------
     # Construction
@@ -91,41 +99,14 @@ class StartMenu:
         LayerShell.init_for_window(win)
         LayerShell.set_namespace(win, "reich-start")
         LayerShell.set_layer(win, LayerShell.Layer.OVERLAY)
-        for edge in (LayerShell.Edge.TOP, LayerShell.Edge.BOTTOM,
-                     LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT):
-            LayerShell.set_anchor(win, edge, True)
+        LayerShell.set_anchor(win, LayerShell.Edge.LEFT, True)
         LayerShell.set_exclusive_zone(win, 0)
-        LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.NONE)
-        display = Gdk.Display.get_default()
-        monitors = display.get_monitors() if display is not None else None
-        if monitors is not None and monitors.get_n_items() > 0:
-            geo = monitors.get_item(0).get_geometry()
-            win.set_default_size(geo.width, geo.height)
-        else:
-            win.set_default_size(1280, 800)
-
-        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        outer.add_css_class("start-scrim")
-        outer.set_hexpand(True)
-        outer.set_vexpand(True)
-        backdrop = Gtk.GestureClick()
-        backdrop.connect("pressed", self._on_backdrop)
-        outer.add_controller(backdrop)
+        LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.EXCLUSIVE)
+        win.set_default_size(560, 486)
 
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         card.add_css_class("start-card")
-        card.set_size_request(560, -1)
-        bottom = self.ui["panel_position"] == "bottom"
-        margin = int(self.ui["panel_height"]) + 2
-        card.set_halign(Gtk.Align.START)
-        card.set_valign(Gtk.Align.BOTTOM if bottom else Gtk.Align.START)
-        card.set_margin_start(6)
-        if bottom:
-            card.set_margin_bottom(margin)
-        else:
-            card.set_margin_top(margin)
-        outer.append(card)
-        win.set_child(outer)
+        win.set_child(card)
         self.card = card
 
         card.append(self._header())
@@ -135,8 +116,16 @@ class StartMenu:
         self.list_scroll.set_max_content_height(336)
 
         key = Gtk.EventControllerKey()
+        key.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         key.connect("key-pressed", self._on_key)
         win.add_controller(key)
+
+        motion = Gtk.EventControllerMotion()
+        motion.connect("enter", self._on_enter)
+        motion.connect("leave", self._on_leave)
+        win.add_controller(motion)
+
+        win.connect("notify::is-active", self._on_active)
         self.win = win
 
     def _header(self):
@@ -145,6 +134,7 @@ class StartMenu:
         head.append(_orb(38))
         names = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         names.set_valign(Gtk.Align.CENTER)
+        names.set_hexpand(True)
         user = Gtk.Label(label=getpass.getuser(), xalign=0)
         user.add_css_class("start-user")
         host = Gtk.Label(label="ReichArch Linux · %s" % socket.gethostname(),
@@ -153,6 +143,11 @@ class StartMenu:
         names.append(user)
         names.append(host)
         head.append(names)
+        close = Gtk.Button(label="\u2715")
+        close.add_css_class("start-close")
+        close.set_tooltip_text("Close")
+        close.connect("clicked", lambda *_: self.hide())
+        head.append(close)
         return head
 
     def _body(self):
@@ -215,6 +210,7 @@ class StartMenu:
         self.entry.set_placeholder_text("Search programs and files…")
         self.entry.set_hexpand(True)
         self.entry.connect("search-changed", lambda *_: self.refill())
+        self.entry.connect("stop-search", lambda *_: self.hide())
         foot.append(self.entry)
         power = Gtk.Button(label="\u23fb")
         power.add_css_class("start-power")
@@ -224,12 +220,28 @@ class StartMenu:
         return foot
 
     # ------------------------------------------------------------------
-    # Lifecycle
+    # Positioning and lifecycle
+
+    def _place(self):
+        """Anchor under the panel; reload appearance on every show."""
+        self.ui = reich_ui.load()
+        bottom = self.ui["panel_position"] == "bottom"
+        margin = int(self.ui["panel_height"]) + 2
+        win = self.win
+        LayerShell.set_anchor(win, LayerShell.Edge.TOP, not bottom)
+        LayerShell.set_anchor(win, LayerShell.Edge.BOTTOM, bottom)
+        LayerShell.set_anchor(win, LayerShell.Edge.LEFT, True)
+        LayerShell.set_anchor(win, LayerShell.Edge.RIGHT, False)
+        LayerShell.set_margin(win, LayerShell.Edge.LEFT, 6)
+        LayerShell.set_margin(win,
+                              LayerShell.Edge.BOTTOM if bottom
+                              else LayerShell.Edge.TOP, margin)
 
     def show(self):
         self.ensure()
         if self.win.get_visible():
             return
+        self._place()
         self.all = reich_apps.scan()
         self.entry.set_text("")
         self.refill()
@@ -241,20 +253,26 @@ class StartMenu:
         task_menu = getattr(self.host, "task_menu", None)
         if task_menu is not None:
             task_menu.hide()
-        LayerShell.set_keyboard_mode(self.win,
-                                     LayerShell.KeyboardMode.EXCLUSIVE)
+        self._was_active = False
         self.win.present()
+        self.win.set_focus(self.entry)
         self.entry.grab_focus()
+        GLib.idle_add(self._grab)
+
+    def _grab(self):
+        if self.win is not None and self.win.get_visible():
+            self.entry.grab_focus()
+        return False
 
     def hide(self):
+        self._cancel_leave()
         if self.win is None or not self.win.get_visible():
             return
         if self.power_pop is not None:
             self.power_pop.popdown()
             self.power_pop = None
-        LayerShell.set_keyboard_mode(self.win,
-                                     LayerShell.KeyboardMode.NONE)
         self.win.set_visible(False)
+        self._was_active = False
         if self.on_hide is not None:
             self.on_hide()
 
@@ -263,6 +281,54 @@ class StartMenu:
             self.hide()
         else:
             self.show()
+
+    # ------------------------------------------------------------------
+    # Close paths
+
+    def _on_enter(self, _controller, _x, _y):
+        self._cancel_leave()
+
+    def _on_leave(self, _controller):
+        self._schedule_leave()
+
+    def _schedule_leave(self):
+        if self.win is not None and self.win.get_visible():
+            self._cancel_leave()
+            self._leave_source = GLib.timeout_add(260, self._left)
+
+    def _cancel_leave(self):
+        if self._leave_source:
+            GLib.source_remove(self._leave_source)
+            self._leave_source = 0
+
+    def _left(self):
+        self._leave_source = 0
+        self.hide()
+        return False
+
+    def _on_active(self, win, _param):
+        active = win.get_property("is-active")
+        if active:
+            self._was_active = True
+        elif self._was_active:
+            self.hide()
+
+    def _on_key(self, _controller, keyval, _keycode, _state):
+        if keyval == Gdk.KEY_Escape:
+            self.hide()
+            return True
+        if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            row = self.list.get_selected_row()
+            if row is not None:
+                self._activate_row(self.list, row)
+            return True
+        if keyval == Gdk.KEY_Down:
+            self._selected_index(1)
+            return True
+        if keyval == Gdk.KEY_Up:
+            self._selected_index(-1)
+            return True
+        return False
 
     # ------------------------------------------------------------------
     # Programs and actions
@@ -332,26 +398,3 @@ class StartMenu:
         pop.connect("closed", lambda *_: setattr(self, "power_pop", None))
         pop.popup()
         self.power_pop = pop
-
-    def _on_backdrop(self, _gesture, _n, x, y):
-        ok, rect = self.card.compute_bounds(self.win)
-        if ok and rect.contains(x, y):
-            return
-        self.hide()
-
-    def _on_key(self, _controller, keyval, _keycode, _state):
-        if keyval == Gdk.KEY_Escape:
-            self.hide()
-            return True
-        if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
-            row = self.list.get_selected_row()
-            if row is not None:
-                self._activate_row(self.list, row)
-            return True
-        if keyval == Gdk.KEY_Down:
-            self._selected_index(1)
-            return True
-        if keyval == Gdk.KEY_Up:
-            self._selected_index(-1)
-            return True
-        return False

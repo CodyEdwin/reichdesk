@@ -1577,7 +1577,8 @@ static void layer_view_map(struct wl_listener *listener, void *data) {
         view_clear_focus(view->server);
         focus_surface(view->server, view->layer_surface->surface);
     }
-    wlr_log(WLR_INFO, "mapped layer surface");
+    wlr_log(WLR_INFO, "mapped layer surface keyboard=%u",
+            view->layer_surface->current.keyboard_interactive);
 }
 
 /* Hiding a layer-shell window unmaps (but does not destroy) its surface.

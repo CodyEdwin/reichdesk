@@ -100,6 +100,7 @@ struct server {
 	uint32_t format;
 	bool geometry;
 	struct frame_ctx *frame;
+	bool frame_ready_send;
 	enum capture_mode mode;
 	uint64_t retry_at_ms;
 	uint32_t seq;

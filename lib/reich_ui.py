@@ -243,6 +243,11 @@ def start_css(cfg):
     }
     label.start-user { font-size: %(big)dpx; font-weight: bold; color: #f6efff; }
     label.start-host { font-size: %(small)dpx; color: #a98bc9; }
+    .start-close {
+        background: transparent; border: none; border-radius: 12px;
+        min-width: 24px; min-height: 24px; padding: 0; color: #a98bc9;
+    }
+    .start-close:hover { background-color: #3b1d5c; color: #3ddc84; }
     label.start-section {
         font-size: %(small)dpx; color: #8f6fb0; padding: 2px 8px;
     }

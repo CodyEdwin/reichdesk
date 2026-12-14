@@ -48,6 +48,9 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.30.1 — Start menu: no dim, compact card, reliable close paths, keyboard
+  focus before realization; reich-display drains input before frame writes
+  (transient key loss fixed).
 - 0.30.0 — retro purple/black/green logo + Start orb; Windows 7-style Start
   menu in a shared module hosted by the panel; hacker theme across panel,
   menus, titlebars, Settings and wallpaper; shared `reich_apps` scanning.

@@ -166,6 +166,13 @@ static int run(struct server *s) {
 		if (s->client_count == 0) {
 			capture_clients_gone(s);
 		}
+		if (s->frame_ready_send) {
+			s->frame_ready_send = false;
+			net_send_frame(s);
+			if (s->client_count > 0) {
+				capture_start(s, CAPTURE_DAMAGE);
+			}
+		}
 		if (capture_retry_due(s, now_ms())) {
 			capture_start(s, CAPTURE_DAMAGE);
 		}

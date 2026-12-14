@@ -1,5 +1,23 @@
 # Changelog — reichdesk
 
+## 0.30.1 — 2026-12-14
+
+- Start menu fixes: no full-screen dim (Windows 7 doesn't dim); the menu is a
+  compact card under the orb. Removed the broken backdrop hit test that raised
+  `Rect has no attribute contains` and trapped the session.
+- Reliable closing: header ✕, Escape (capture-phase key controller and
+  `stop-search`), pointer leave, focus loss, the orb toggle, and any action.
+  The menu now takes the keyboard with `EXCLUSIVE` set before realization;
+  toggling the mode after mapping meant keys went to the previously focused
+  window.
+- `reich-display`: send the first frame from the main loop **after** draining
+  client input. A transient client that sent a key and closed could lose it
+  when the multi-megabyte frame write failed. Pending input is also drained
+  before a failed client is dropped. Verified keys/characters now arrive on
+  short-lived clients.
+- Verified: typing filters the Start menu, Escape/✕/click-outside/orb close it;
+  no panel exceptions.
+
 ## 0.30.0 — 2026-12-14
 
 - **ReichArch identity**: retro purple/black/green logo (`assets/logo`), used

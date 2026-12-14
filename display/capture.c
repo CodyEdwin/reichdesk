@@ -235,13 +235,12 @@ static void frame_ready(void *data, struct zwlr_screencopy_frame_v1 *obj,
 	(void)nsec;
 	struct frame_ctx *fr = data;
 	struct server *s = fr->server;
-	net_send_frame(s);
+	/* Send from the main loop, after pending input has been drained. A
+	 * transient client may send a key and close immediately; writing the
+	 * multi-megabyte frame first used to fail and discard that input. */
+	s->frame_ready_send = true;
+	s->mode = CAPTURE_IDLE;
 	frame_destroy(s);
-	if (s->client_count > 0) {
-		capture_start(s, CAPTURE_DAMAGE);
-	} else {
-		s->mode = CAPTURE_IDLE;
-	}
 }
 
 static void frame_failed(void *data, struct zwlr_screencopy_frame_v1 *obj) {
