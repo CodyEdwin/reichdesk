@@ -188,6 +188,86 @@ class Notifications:
         return False
 
 
+class TaskMenu:
+    """Right-click menu for a taskbar button (layer card, no popover)."""
+
+    def __init__(self, shell):
+        self.shell = shell
+        self.win = None
+        self.box = None
+        self.hover = False
+        self.kind = None
+
+    def ensure(self):
+        if self.win is not None:
+            return
+        win = Gtk.Window(application=self.shell.get_application())
+        win.set_decorated(False)
+        LayerShell.init_for_window(win)
+        LayerShell.set_namespace(win, "reich-task-menu")
+        LayerShell.set_layer(win, LayerShell.Layer.OVERLAY)
+        LayerShell.set_anchor(win, LayerShell.Edge.TOP, True)
+        LayerShell.set_anchor(win, LayerShell.Edge.LEFT, True)
+        LayerShell.set_exclusive_zone(win, 0)
+        LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.NONE)
+        win.set_default_size(190, -1)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box.add_css_class("panel-menu")
+        win.set_child(box)
+        motion = Gtk.EventControllerMotion()
+        motion.connect("enter", lambda *_: setattr(self, "hover", True))
+        motion.connect("leave", self.leave)
+        win.add_controller(motion)
+        self.win = win
+        self.box = box
+
+    def show(self, view_id, button, x, y):
+        self.ensure()
+        child = self.box.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            self.box.remove(child)
+            child = nxt
+        rows = (
+            ("Activate", "activate %d" % view_id),
+            ("Maximize / Restore", "togglemax %d" % view_id),
+            ("Minimize", "minimize %d" % view_id),
+            ("Close", "close %d" % view_id),
+        )
+        for label, command in rows:
+            text = Gtk.Label(label=label)
+            text.set_xalign(0)
+            text.set_hexpand(True)
+            item = Gtk.Button()
+            item.set_child(text)
+            item.set_halign(Gtk.Align.FILL)
+            item.connect("clicked", self.activate, command)
+            self.box.append(item)
+        ok, rect = button.compute_bounds(self.shell)
+        left = 0
+        if ok:
+            left = int(rect.origin.x) + x
+        left = max(0, min(left, self.shell.width - 194))
+        LayerShell.set_margin(self.win, LayerShell.Edge.LEFT, left)
+        LayerShell.set_margin(self.win, LayerShell.Edge.TOP,
+                              int(self.shell.ui["panel_height"]) + 2)
+        self.hover = False
+        self.win.present()
+
+    def activate(self, _button, command):
+        self.hide()
+        self.shell.ipc.send(command)
+
+    def leave(self, *_args):
+        if self.hover:
+            self.hover = False
+            self.hide()
+
+    def hide(self):
+        if self.win is not None:
+            self.win.set_visible(False)
+
+
 class Ipc:
     """Line protocol with reich-comp: state/workspace/window snapshots."""
 
@@ -328,9 +408,17 @@ class Shell(Gtk.Window):
         self.tray = reich_tray.Tray(self.get_application(), self.traybox)
         self.session_win = None
         self.session_hover = False
+        self.calendar_win = None
+        self.calendar = None
+        self.calendar_hover = False
+        self.task_menu = TaskMenu(self)
 
-        self.clock = Gtk.Label()
+        # Gtk.Label is not reliably pickable; a flat button gives the clock
+        # plugin a click target like xfce4-clock.
+        self.clock = Gtk.Button()
         self.clock.add_css_class("clock")
+        self.clock.set_tooltip_text("Calendar")
+        self.clock.connect("clicked", lambda *_: self.toggle_calendar())
         box.append(self.clock)
 
         self.batt = Gtk.Label()
@@ -392,6 +480,54 @@ class Shell(Gtk.Window):
         GLib.timeout_add_seconds(10, self.refresh_battery)
         self.present()
 
+    def ensure_calendar(self):
+        if self.calendar_win is not None:
+            return
+        win = Gtk.Window(application=self.get_application())
+        win.set_decorated(False)
+        LayerShell.init_for_window(win)
+        LayerShell.set_namespace(win, "reich-clock-calendar")
+        LayerShell.set_layer(win, LayerShell.Layer.OVERLAY)
+        LayerShell.set_anchor(win, LayerShell.Edge.TOP, True)
+        LayerShell.set_anchor(win, LayerShell.Edge.LEFT, True)
+        LayerShell.set_exclusive_zone(win, 0)
+        LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.NONE)
+        win.set_default_size(280, -1)
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        card.add_css_class("calendar-card")
+        self.calendar = Gtk.Calendar()
+        self.calendar.set_show_week_numbers(False)
+        card.append(self.calendar)
+        win.set_child(card)
+        motion = Gtk.EventControllerMotion()
+        motion.connect("enter", lambda *_: setattr(self, "calendar_hover", True))
+        motion.connect("leave", self.calendar_leave)
+        win.add_controller(motion)
+        self.calendar_win = win
+
+    def toggle_calendar(self):
+        self.ensure_calendar()
+        if self.calendar_win.get_visible():
+            self.calendar_win.set_visible(False)
+            return
+        if self.session_win is not None:
+            self.session_win.set_visible(False)
+        ok, rect = self.clock.compute_bounds(self)
+        left = 0
+        if ok:
+            left = int(rect.origin.x + rect.size.width / 2) - 140
+        left = max(0, min(left, self.width - 284))
+        LayerShell.set_margin(self.calendar_win, LayerShell.Edge.LEFT, left)
+        LayerShell.set_margin(self.calendar_win, LayerShell.Edge.TOP,
+                              int(self.ui["panel_height"]) + 2)
+        self.calendar_hover = False
+        self.calendar_win.present()
+
+    def calendar_leave(self, *_args):
+        if self.calendar_hover:
+            self.calendar_hover = False
+            self.calendar_win.set_visible(False)
+
     def ensure_session_menu(self):
         if self.session_win is not None:
             return
@@ -427,13 +563,15 @@ class Shell(Gtk.Window):
         if self.session_hover:
             self.session_hover = False
             if self.session_win is not None:
-                self.session_win.hide()
+                self.session_win.set_visible(False)
 
     def toggle_session_menu(self):
         self.ensure_session_menu()
         if self.session_win.get_visible():
-            self.session_win.hide()
+            self.session_win.set_visible(False)
         else:
+            if self.calendar_win is not None:
+                self.calendar_win.set_visible(False)
             self.session_win.present()
 
     def session_action(self, _button, command):
@@ -497,12 +635,21 @@ class Shell(Gtk.Window):
                 b.add_css_class("min")
             b.set_tooltip_text("%s — %s" % (w["app"], w["title"]))
             b.connect("clicked", lambda _b, i=w["id"]: self.ipc.send("activate %d" % i))
+            right = Gtk.GestureClick()
+            right.set_button(3)
+            right.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+            right.connect("pressed", self.on_task_menu, b, w["id"])
+            b.add_controller(right)
             click = Gtk.GestureClick()
             click.set_button(2)
             click.connect("pressed",
                           lambda _g, _n, _x, _y, i=w["id"]: self.ipc.send("close %d" % i))
             b.add_controller(click)
             self.taskbox.append(b)
+
+    def on_task_menu(self, gesture, _n, x, y, button, view_id):
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        self.task_menu.show(view_id, button, x, y)
 
     def refresh_ws(self):
         try:

@@ -132,11 +132,21 @@ button.task.focused { background-color: %(accent)s; color: #04121c; }
 button.task.min { color: %(dim)s; font-style: italic; }
 button.tray { background: transparent; border: none; padding: 0 4px; }
 button.tray:hover { background-color: %(hover)s; border-radius: 4px; }
-.session-menu, .tray-menu {
+.session-menu, .tray-menu, .panel-menu {
     background-color: %(bg)s; border: 1px solid %(line)s;
     border-radius: 8px; padding: 6px;
 }
-.session-menu button, .tray-menu button { padding: 6px 10px; }
+.session-menu button, .tray-menu button, .panel-menu button { padding: 6px 10px; }
+.calendar-card {
+    background-color: %(bg)s; border: 1px solid %(line)s;
+    border-radius: 8px; padding: 8px;
+}
+.calendar-card calendar { background: transparent; color: %(fg)s; }
+.calendar-card calendar:selected,
+.calendar-card calendar:indeterminate {
+    background-color: %(accent)s; color: #04121c;
+}
+.calendar-card calendar button { padding: 1px 5px; }
 label.tray-menu-title {
     color: %(dim)s; font-size: %(small)dpx; padding: 2px 6px;
 }
@@ -144,6 +154,12 @@ label.tray-menu-title {
     background-color: %(line)s; min-height: 1px; margin: 3px 2px;
 }
 label.clock { color: %(fg)s; }
+button.clock {
+    background: transparent; border: none; border-radius: 4px;
+    padding: 0 6px; color: %(fg)s;
+    font-family: %(font)s; font-size: %(size)dpx;
+}
+button.clock:hover { background-color: %(hover)s; color: %(fg)s; }
 label.batt { color: #43c07a; }
 .notify-layer { background: transparent; }
 .notify-card {

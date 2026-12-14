@@ -1,5 +1,19 @@
 # Changelog — reichdesk
 
+## 0.21.0 — 2026-12-14
+
+- **Clock calendar**: the panel clock is a flat button; clicking opens a
+  layer-shell `Gtk.Calendar` card under it (month/year navigation, today
+  highlighted). It hides on pointer leave and before the session menu opens.
+- **Taskbar window menu**: right-clicking a task button opens a layer card with
+  Activate / Maximize·Restore / Minimize / Close. The compositor gains
+  `minimize` and `togglemax` IPC commands; closing a menu sends the action and
+  hides immediately.
+- Verified: calendar opens/navigates and closes on leave; taskbar menu
+  minimizes the terminal (task dims), restores it, and toggles maximize.
+- Limits: both cards assume the primary output and have no keyboard
+  navigation; the calendar does not read events.
+
 ## 0.20.0 — 2026-12-13
 
 - **Desktop icons rebuilt on a grid model** (`lib/reich_desktop_model.py`):

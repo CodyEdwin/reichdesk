@@ -987,6 +987,26 @@ static void ipc_handle_command(struct server *s, char *line) {
                 view_close(v);
             }
         }
+    } else if (strcmp(cmd, "minimize") == 0) {
+        char *arg = strtok_r(NULL, " \t", &save);
+        if (arg != NULL) {
+            struct view *v = view_by_id(s, atoi(arg));
+            if (v != NULL) {
+                view_minimize(v);
+            }
+        }
+    } else if (strcmp(cmd, "togglemax") == 0) {
+        char *arg = strtok_r(NULL, " \t", &save);
+        if (arg != NULL) {
+            struct view *v = view_by_id(s, atoi(arg));
+            if (v != NULL) {
+                if (v->maximized) {
+                    view_restore(v);
+                } else {
+                    view_maximize(v);
+                }
+            }
+        }
     } else if (strcmp(cmd, "showdesktop") == 0) {
         toggle_show_desktop(s);
     } else if (strcmp(cmd, "workspace") == 0) {
