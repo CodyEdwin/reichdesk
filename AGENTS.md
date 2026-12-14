@@ -48,6 +48,9 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.32.0 — Start menu rewritten in C (startmenu/reich-start.c, resident
+  socket-driven GTK4 layer-shell daemon; Python panel sends toggle); ~15 ms
+  steady-state open, same behavior/look.
 - 0.31.4 — reconfigure layer-shell surfaces (panel/background/icons) on output
   resize; portrait/landscape relayout verified.
 - 0.31.3 — Wayland DnD plumbing (pointer drag grab, drag icon, focus, teardown

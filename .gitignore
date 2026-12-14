@@ -4,3 +4,5 @@ compositor/input-test
 
 __pycache__/
 *.pyc
+
+startmenu/reich-start

@@ -1,5 +1,26 @@
 # Changelog — reichdesk
 
+## 0.32.0 — 2026-12-14
+
+- **Start menu rewritten in C** (`startmenu/reich-start.c`, GTK4 +
+  gtk4-layer-shell). It is a small resident daemon for the session with the
+  same Windows-7-style card, programs list + search, places sidebar, power
+  menu, keyboard navigation and Escape / close / click-outside /
+  pointer-leave close paths as the Python widget.
+- The Python panel no longer builds or scans a single menu widget: it hides
+  its own popovers and sends `toggle` to `$XDG_RUNTIME_DIR/reich-start.sock`
+  (`lib/reich_start_menu.py` is now a thin client that also starts the daemon
+  if it is missing).
+- `reichdesk start` launches `reich-start` with the panel/desktop/bg; `stop`
+  kills it. Apps launched from the menu are detached with a sanitized
+  environment (no layer-shell `LD_PRELOAD`).
+- Measured: steady-state toggle → new compositor frame ~15 ms (30 fps cap),
+  full start-button click → frame ~35 ms, Escape/click-outside close ~15 ms,
+  first-ever map ~100-230 ms (surface creation only).
+- Note: a runaway root `fuser` process left over on the PCM device was found
+  consuming a full CPU core for hours and was killed; that, plus the Python
+  menu rebuild, explained the multi-second freezes.
+
 ## 0.31.4 — 2026-12-14
 
 - **Layer surfaces follow output resizes.** The panel, background and desktop

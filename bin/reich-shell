@@ -567,7 +567,7 @@ class Shell(Gtk.Window):
             start.set_child(orb)
         else:
             start.set_label("R")
-        start.connect("clicked", lambda *_: self.start_menu.toggle())
+        start.connect("clicked", lambda *_: self.open_start_menu())
         box.append(start)
 
         self.wsbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
@@ -691,6 +691,18 @@ class Shell(Gtk.Window):
         motion.connect("leave", self.calendar_leave)
         win.add_controller(motion)
         self.calendar_win = win
+
+    def open_start_menu(self):
+        """Hide panel popovers, then toggle the C Start menu daemon."""
+        for name in ("hide_calendar", "hide_session_menu",
+                     "hide_notify_history"):
+            callback = getattr(self, name, None)
+            if callback is not None:
+                callback()
+        task_menu = getattr(self, "task_menu", None)
+        if task_menu is not None:
+            task_menu.hide()
+        self.start_menu.toggle()
 
     def hide_calendar(self):
         if self.calendar_timeout:

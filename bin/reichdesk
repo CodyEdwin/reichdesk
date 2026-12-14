@@ -133,6 +133,8 @@ stop() {
     pkill -f /usr/local/bin/reich-bg 2>/dev/null || true
     pkill -f /usr/local/bin/reich-launch 2>/dev/null || true
     pkill -f /usr/local/bin/reich-shell 2>/dev/null || true
+    pkill -x reich-start 2>/dev/null || true
+    rm -f "$RUNTIME/reich-start.sock"
     # Audio: helper, then the private PipeWire/Pulse stack.
     if [ -f "$AUDIO_PID" ]; then kill "$(cat "$AUDIO_PID")" 2>/dev/null || true; fi
     pkill -x reich-audio 2>/dev/null || true
@@ -227,6 +229,9 @@ start_reich_comp() {
         reich-shell >"$RUNTIME/reich-shell.log" 2>&1 &
     env LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so GDK_BACKEND=wayland \
         reich-desktop >"$RUNTIME/reich-desktop.log" 2>&1 &
+    # Resident C Start menu (socket-driven; instant open).
+    env LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so GDK_BACKEND=wayland \
+        reich-start >"$RUNTIME/reich-start.log" 2>&1 &
     # Start the terminal in the login directory; an app-side launch/root cwd
     # would otherwise land on "/".
     (cd "${HOME:-/home/reich}" 2>/dev/null; exec foot) >"$RUNTIME/foot.log" 2>&1 &
