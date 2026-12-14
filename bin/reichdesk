@@ -1,5 +1,6 @@
 #!/bin/sh
-# reichdesk — headless Wayland desktop (compositor + wayvnc on 127.0.0.1:5900).
+# reichdesk — headless Wayland desktop (reich-comp + native display 5901).
+# The app talks to reich-display directly; wayvnc/RFB is no longer used.
 # Runs inside the ReichArch chroot as the desktop user.
 #
 # REICHDESK_COMPOSITOR=reich-comp (default) or sway. reich-comp is our desktop:
@@ -19,11 +20,11 @@ case "$COMPOSITOR" in
 esac
 CONF=${REICHDESK_CONF:-$HOME/.config/reichdesk/sway.conf}
 COMP_PID=$RUNTIME/reichdesk-comp.pid
-VNC_PID=$RUNTIME/reichdesk-vnc.pid
+DISPLAY_PID=$RUNTIME/reichdesk-display.pid
+DISPLAY_LOG=${REICHDESK_DISPLAY_LOG:-/tmp/reichdesk-display.log}
+DISPLAY_PORT=${REICHDESK_DISPLAY_PORT:-5901}
 COMP_LOG=${REICHDESK_COMP_LOG:-/tmp/reichdesk-$COMPOSITOR.log}
-VNC_LOG=${REICHDESK_VNC_LOG:-/tmp/reichdesk-wayvnc.log}
 DBUS_PID=$RUNTIME/reichdesk-dbus.pid
-PORT=${REICHDESK_PORT:-5900}
 
 start_dbus() {
     # GTK/portals/notifications expect a session bus. Reuse an inherited one
@@ -47,8 +48,9 @@ start_dbus() {
 }
 
 stop() {
-    if [ -f "$VNC_PID" ]; then kill "$(cat "$VNC_PID")" 2>/dev/null || true; fi
+    if [ -f "$DISPLAY_PID" ]; then kill "$(cat "$DISPLAY_PID")" 2>/dev/null || true; fi
     if [ -f "$COMP_PID" ]; then kill "$(cat "$COMP_PID")" 2>/dev/null || true; fi
+    pkill -x reich-display 2>/dev/null || true
     pkill -x wayvnc 2>/dev/null || true
     pkill -x sway 2>/dev/null || true
     pkill -x swaybg 2>/dev/null || true
@@ -59,7 +61,8 @@ stop() {
     pkill -f /usr/local/bin/reich-shell 2>/dev/null || true
     # Stop the private session bus last so clients can shut down cleanly.
     if [ -f "$DBUS_PID" ]; then kill "$(cat "$DBUS_PID")" 2>/dev/null || true; fi
-    rm -f "$VNC_PID" "$COMP_PID" "$DBUS_PID" "$RUNTIME/reichdesk-sway.pid" \
+    rm -f "$DISPLAY_PID" "$COMP_PID" "$DBUS_PID" "$RUNTIME/reichdesk-sway.pid" \
+        "$RUNTIME/reichdesk-vnc.pid" \
         "$RUNTIME/reich-comp.display" "$RUNTIME/$SOCKET" "$RUNTIME/$SOCKET.lock" \
         "$RUNTIME/reichdesk.pid" 2>/dev/null || true
     echo "reichdesk: stopped"
@@ -198,10 +201,26 @@ start_autostart() {
     done
 }
 
+start_display() {
+    if [ -f "$DISPLAY_PID" ] && kill -0 "$(cat "$DISPLAY_PID" 2>/dev/null)" 2>/dev/null; then
+        return 0
+    fi
+    pkill -x reich-display 2>/dev/null || true
+    reich-display -p "$DISPLAY_PORT" >"$DISPLAY_LOG" 2>&1 &
+    echo $! > "$DISPLAY_PID"
+    sleep 0.5
+    if ! kill -0 "$(cat "$DISPLAY_PID")" 2>/dev/null; then
+        echo "reichdesk: reich-display failed (see $DISPLAY_LOG)" >&2
+        return 1
+    fi
+    echo "  native display: 127.0.0.1:$DISPLAY_PORT"
+}
+
 start() {
     mkdir -p "$RUNTIME" "$(dirname "$CONF")" 2>/dev/null || true
     chmod 700 "$RUNTIME" 2>/dev/null || true
-    if [ -f "$VNC_PID" ] && kill -0 "$(cat "$VNC_PID" 2>/dev/null)" 2>/dev/null; then
+    if [ -f "$COMP_PID" ] && kill -0 "$(cat "$COMP_PID" 2>/dev/null)" 2>/dev/null; then
+        start_display >/dev/null 2>&1 || true
         echo "reichdesk: already running"
         return 0
     fi
@@ -219,24 +238,29 @@ start() {
     fi
 
     start_autostart
-    wayvnc -r 127.0.0.1 "$PORT" >"$VNC_LOG" 2>&1 &
-    echo $! > "$VNC_PID"
+    start_display
     sleep 2
 
     if kill -0 "$(cat "$COMP_PID")" 2>/dev/null && \
-       kill -0 "$(cat "$VNC_PID")" 2>/dev/null; then
-        echo "reichdesk: $COMPOSITOR + wayvnc on 127.0.0.1:$PORT"
+       kill -0 "$(cat "$DISPLAY_PID")" 2>/dev/null; then
+        echo "reichdesk: $COMPOSITOR + native display on 127.0.0.1:$DISPLAY_PORT"
         echo "  wayland: $SOCKET"
     else
-        echo "reichdesk: failed to start (see $COMP_LOG and $VNC_LOG)" >&2
+        echo "reichdesk: failed to start (see $COMP_LOG and $DISPLAY_LOG)" >&2
         return 1
     fi
 }
 
 status() {
-    if [ -f "$VNC_PID" ] && kill -0 "$(cat "$VNC_PID" 2>/dev/null)" 2>/dev/null; then
-        echo "reichdesk: running ($COMPOSITOR, pid $(cat "$VNC_PID"), 127.0.0.1:$PORT)"
-        ss -ltn 2>/dev/null | grep -q ":$PORT " && echo "  vnc: listening"
+    if [ -f "$COMP_PID" ] && kill -0 "$(cat "$COMP_PID" 2>/dev/null)" 2>/dev/null; then
+        echo "reichdesk: running ($COMPOSITOR, pid $(cat "$COMP_PID"))"
+        if [ -f "$DISPLAY_PID" ] && \
+           kill -0 "$(cat "$DISPLAY_PID" 2>/dev/null)" 2>/dev/null; then
+            ss -ltn 2>/dev/null | grep -q ":$DISPLAY_PORT " && \
+                echo "  native display: 127.0.0.1:$DISPLAY_PORT"
+        else
+            echo "  native display: stopped"
+        fi
     else
         echo "reichdesk: stopped"
     fi

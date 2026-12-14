@@ -13,54 +13,55 @@ starts **headless**:
 ```
 apps (foot, GTK/Qt, ...)
         │
-   Wayland compositor  (sway today, `reich-comp` in preview)
-        │  framebuffer + input
-     VNC :5900  ──>  native Java RFB viewer inside the ReichArch app
+   reich-comp (headless wlroots)
+        │  screencopy frames + virtual input
+   reich-display :5901  ──>  native Android viewer (raw BGRA + evdev)
 ```
 
-This gives us a real Wayland desktop now, while keeping the door open for a
-native Android-surface backend later.
+The app receives whole frames over a loopback socket and sends pointer/keyboard
+events back; there is no RFB/VNC encoding in the path.
 
 ## Current state
 
-- **sway 1.12** runs headless (`WLR_BACKENDS=headless`, pixman) at 1280x800
-  with `foot`, and **wayvnc 0.10** serves it on `127.0.0.1:5900`
-  (security type None, Raw encoding — no TLS/password on localhost).
+- **reich-comp** runs headless at 1280x800; **reich-display** (C, modular:
+  capture/net/input) serves raw frames and accepts evdev input on
+  `127.0.0.1:5901`. Capture is damage-driven, so an idle desktop does no GPU
+  readbacks; a per-viewer outbox means a slow viewer can never block input.
 - **Our own shell**: `reich-shell` (GTK4 + layer-shell) — workspaces,
   clock, battery, Apps launcher — and `reich-bg` (gradient background).
 - **Our own launcher**: `reich-launch` (GTK4 layer-shell overlay) scans
   `.desktop` files, filters, Enter launches, Esc closes. `Super+D` / Apps.
 - **Our own compositor**: `reich-comp` (wlroots 0.20 scene graph) implements
   xdg-shell toplevels, layer-shell, screencopy, xdg-output, virtual
-  pointer/keyboard input from wayvnc, and **XWayland** (verified with
-  pcmanfm). Clicking a window raises and focuses it; xdg popups re-constrain
+  virtual pointer/keyboard input, and **XWayland** (verified with pcmanfm). Clicking a window raises and focuses it; xdg popups re-constrain
   when their parent moves or resizes. It is the default session
   (`REICHDESK_COMPOSITOR=sway` keeps the fallback).
 - **Desktop icon layer** (`reich-desktop`): persisted grid placements, drag and
   drag-to-folder, rubber-band selection, Ctrl+click, Ctrl+A, Shift+arrow
   rectangular range selection, Space/Enter/Delete/F2/Escape, rename and
   properties cards.
-- wayvnc needs direct scan-out disabled for correct captures:
-  `WLR_SCENE_DISABLE_DIRECT_SCANOUT=1` (set by `reichdesk`).
-- The ReichArch Android app has a native **Java RFB viewer**
-  (`DesktopActivity` + hardware-accelerated `View`); tapping 🖥 opens the
-  live desktop.
-- Verified: sway frames over RFB at ~30 fps; `reich-comp` renders the panel,
-  background and windows, and routes wayvnc pointer/keyboard events into
-  focused clients.
+- The ReichArch Android app has a native **Java viewer** (`DesktopActivity`,
+  `NativeDesktopView`/`NativeDesktopClient`); frames are copied into one
+  ARGB_8888 bitmap with the BGRA/RGBA swap done by a colour matrix at draw
+  time. Tapping the desktop tile opens the live session.
+- Input: touch drag = left drag, long press = right click, two-finger drag =
+  scroll; Bluetooth/USB mouse hover/buttons/scroll; hardware keycodes with
+  explicit XKB modifier masks (Shift/Ctrl/Alt/Super).
+- Verified: frames and input end-to-end through the app (launcher, workspace
+  switching, typing, taskbar menus).
 
 ## Usage (on the device)
 
 ```sh
-reichdesk start          # our reich-comp desktop + wayvnc on 127.0.0.1:5900
+reichdesk start          # reich-comp + native display on 127.0.0.1:5901
 reichdesk status
 reichdesk stop
 
 REICHDESK_COMPOSITOR=sway reichdesk restart   # old sway session (fallback)
 ```
 
-Then tap 🖥 in the ReichArch app. Any VNC client can also connect to
-`127.0.0.1:5900` (no TLS, localhost only).
+Then open the desktop in the ReichArch app. `display/tests/native_client.py`
+can capture a screenshot or inject input for diagnostics.
 
 ## Fonts
 
@@ -95,13 +96,12 @@ sudo make install
 ```
 
 `comp-harness.sh start` runs `reich-comp`, the panel/background and wayvnc on
-`127.0.0.1:5901` on a private runtime dir for testing, without touching the
+`127.0.0.1:5902` on a private runtime dir for testing, without touching the
 shipped session.
 
 ## Roadmap
 
-1. ~~Viewer~~ — native Java RFB client shipped; noVNC websocket proxy kept as
-   a browser fallback.
+1. ~~Viewer~~ — native raw-frame viewer shipped (reich-display + Java client).
 2. **Our compositor** — xdg-shell, layer-shell, screencopy, virtual input,
    XWayland, window management, xdg-popups and panel IPC done. Next:
    server-side titlebars, text-input, tray/notifications, popup grabs; then flip

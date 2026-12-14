@@ -2,11 +2,17 @@
 
 ## Scope
 
-`reichdesk` owns the desktop stack: headless compositor, remote viewer bridge,
-and the desktop shell. It does not own the Android app (ReichArch) or the OS
+`reichdesk` owns the desktop stack: headless compositor, native display bridge
+(`reich-display`), and the desktop shell. It does not own the Android app (ReichArch) or the OS
 tools (`reich-os`).
 
 ## Quality bar
+
+**ALWAYS BE AS MODULAR AS POSSIBLE.** Standing user requirement: split code by
+responsibility (transport, capture, input, rendering, UI, state), keep module
+interfaces small and explicit, prefer focused files over one large file, and
+refactor when a module starts doing too much. Apply by default; do not wait to
+be asked.
 
 - Correctness first: explicit listener lifetimes, checked allocations, no
   dangling pointers, no configure/commit feedback loops.
@@ -18,7 +24,8 @@ tools (`reich-os`).
 ## Hard rules
 
 1. **Never take DRM master or touch SurfaceFlinger.** The phone display belongs
-   to Android. Use headless/VNC or an explicit Android-surface integration.
+   to Android. Use the headless native bridge or an explicit Android-surface
+   integration.
 2. **Bind remote endpoints to `127.0.0.1`** unless TLS and authentication are
    configured.
 3. **One process per concern**: compositor, websocket bridge, shell are
@@ -33,7 +40,7 @@ tools (`reich-os`).
 bin/reichdesk           start/stop/status wrapper
 scripts/start-desktop.sh
 scripts/stop-desktop.sh
-viewer/                 noVNC assets + websocket proxy (stdlib)
+display/                reich-display: screencopy + TCP transport + input
 compositor/             reich-comp (wlroots), config, decor, switcher, tests
 lib/reich_ui.py         shared appearance config for Python UI components
 shell/                  reich-shell (layer-shell client) — phase 3
@@ -41,6 +48,11 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.29.0 — **native display bridge** (`display/`): screencopy frames over
+  loopback TCP, virtual pointer/keyboard input, per-viewer outbox,
+  damage-driven capture; reichdesk starts/stops it and no longer runs wayvnc.
+  Verified frames + input through the Android app. Limitations: US layout,
+  full frames, no IME, no compositor cursor.
 - 0.28.16 — panel workspace 2×2 grid switcher; verified cell click/switch.
 - 0.28.15 — taskbar menu on-top/sticky entries + IPC commands; verified labels
   and cross-workspace behavior.
@@ -103,8 +115,7 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## Roadmap
 
-1. ~~In-app viewer~~ — native Java RFB client shipped; noVNC websocket proxy
-   kept as a fallback.
+1. ~~In-app viewer~~ — native raw-frame bridge and Java client shipped.
 2. `reich-comp`: wlroots scene compositor — xdg-shell, layer-shell,
    screencopy, xdg-output, virtual input, XWayland and window management are
    done; text-input, tray/notifications and popup grabs remain before it becomes

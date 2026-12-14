@@ -2,7 +2,7 @@
 # comp-harness — developer harness for reich-comp (not part of the session).
 #
 # Runs the compositor on a private runtime dir, starts the desktop clients and
-# wayvnc on 127.0.0.1:5901 so the frame can be checked over RFB. Stops previous
+# wayvnc on 127.0.0.1:5902 so the frame can be checked over RFB. Stops previous
 # instances through PID files because a plain chroot has no mounted /proc.
 #
 #   comp-harness.sh start|stop

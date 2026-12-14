@@ -1,5 +1,24 @@
 # Changelog — reichdesk
 
+## 0.29.0 — 2026-12-14
+
+- **Native display bridge** (`display/reich-display`), replacing wayvnc/RFB for
+  the app. Modules: `main` (registry/loop), `capture` (screencopy + wl_shm),
+  `net` (TCP transport + bounded outbox), `input` (virtual pointer/keyboard),
+  `util`. Damage-driven capture keeps an idle desktop quiet; the first frame of
+  each viewer uses a forced copy; a slow viewer drops frames instead of
+  stalling input.
+- Wire protocol: greeting + whole BGRA frames; input messages carry motion,
+  buttons, scroll, evdev keys, US-layout characters and an explicit XKB
+  modifier mask (wlroots virtual keyboards do not update xkb state from keys).
+- `reichdesk` starts/stops `reich-display` on 5901 and no longer starts
+  wayvnc; `status` reports the native display. `tests/syntax.sh` builds the
+  bridge and compiles the reference client.
+- Verified: frame content matches grim; touch/typing/launcher/workspace
+  switching through the app; Shift/Ctrl resulted in `A`, `^C`, `!`.
+- Limits: one fixed output, full frames (no damage rectangles), US layout,
+  no IME/composition, no compositor-rendered cursor.
+
 ## 0.28.16 — 2026-12-14
 
 - Panel workspace switcher is now an XFCE-style 2×2 grid of unlabeled cells
