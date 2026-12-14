@@ -55,6 +55,7 @@
 #include "config.h"
 #include "decor.h"
 #include "switcher.h"
+#include "windowmenu.h"
 #include <wlr/util/log.h>
 
 #define OUTPUT_W 1280
@@ -132,6 +133,8 @@ struct server {
     bool show_desktop;
     bool switcher_active;
     struct switcher *switcher;
+    struct windowmenu *windowmenu;
+    int windowmenu_view;
 
     struct wl_listener new_output;
     struct wl_listener new_xdg_toplevel;
@@ -519,6 +522,15 @@ static void view_register(struct view *v) {
 
 static void view_unregister(struct view *v) {
     struct server *s = v->server;
+    if (s->windowmenu != NULL && s->windowmenu_view == v->id) {
+        windowmenu_hide(s->windowmenu);
+        s->windowmenu_view = 0;
+    }
+    if (s->grab.view == v) {
+        s->grab.view = NULL;
+        s->grab.move = false;
+        s->grab.resize = false;
+    }
     bool was_focused = s->focused_view == v;
     if (v->link.prev != NULL) {
         wl_list_remove(&v->link);
@@ -1993,6 +2005,12 @@ static void grab_motion(struct server *server) {
 }
 
 static void pointer_motion(struct server *server, uint32_t time_msec) {
+    if (windowmenu_is_open(server->windowmenu)) {
+        windowmenu_motion(server->windowmenu, server->cursor->x,
+                          server->cursor->y);
+        wlr_seat_pointer_notify_frame(server->seat);
+        return;
+    }
     if (server->grab.view != NULL) {
         grab_motion(server);
         wlr_seat_pointer_notify_frame(server->seat);
@@ -2036,6 +2054,40 @@ static void cursor_button(struct wl_listener *listener, void *data) {
     struct wlr_pointer_button_event *event = data;
     struct grab *g = &server->grab;
 
+    if (windowmenu_is_open(server->windowmenu)) {
+        if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
+            int action = windowmenu_hit(server->windowmenu,
+                                        server->cursor->x,
+                                        server->cursor->y);
+            struct view *v = server->windowmenu_view > 0
+                                 ? view_by_id(server, server->windowmenu_view)
+                                 : NULL;
+            windowmenu_hide(server->windowmenu);
+            server->windowmenu_view = 0;
+            if (v != NULL) {
+                switch (action) {
+                case WINDOWMENU_TOGGLE_MAXIMIZE:
+                    if (v->maximized) {
+                        view_restore(v);
+                    } else {
+                        view_maximize(v);
+                    }
+                    break;
+                case WINDOWMENU_MINIMIZE:
+                    view_minimize(v);
+                    break;
+                case WINDOWMENU_CLOSE:
+                    view_close(v);
+                    break;
+                default:
+                    break;
+                }
+            }
+        }
+        wlr_seat_pointer_notify_frame(server->seat);
+        return;
+    }
+
     if (g->view != NULL) {
         if (event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
             g->view = NULL;
@@ -2077,6 +2129,19 @@ static void cursor_button(struct wl_listener *listener, void *data) {
     if (v != NULL && view_is_decorated(v) &&
             server->cursor->y >= v->y &&
             server->cursor->y < v->y + DECOR_HEIGHT) {
+            if (event->button == BTN_RIGHT) {
+                server->windowmenu_view = v->id;
+                windowmenu_show(server->windowmenu, v->maximized,
+                                server->cursor->x, server->cursor->y,
+                                OUTPUT_W, OUTPUT_H, server->ui.font_family,
+                                server->ui.font_size);
+                wlr_seat_pointer_notify_frame(server->seat);
+                return;
+            }
+            if (event->button != BTN_LEFT) {
+                wlr_seat_pointer_notify_frame(server->seat);
+                return;
+            }
             struct x11_view *xv = v->impl;
             double lx = server->cursor->x - v->x;
             double ly = server->cursor->y - v->y;
@@ -2274,6 +2339,17 @@ static void keyboard_key(struct wl_listener *listener, void *data) {
     bool pressed = event->state == WL_KEYBOARD_KEY_STATE_PRESSED;
     unsigned idx = event->keycode & 0xff;
 
+    if (pressed && windowmenu_is_open(server->windowmenu)
+            && server->keyboard != NULL) {
+        xkb_keysym_t sym = xkb_state_key_get_one_sym(
+            server->keyboard->xkb_state, event->keycode + 8);
+        windowmenu_hide(server->windowmenu);
+        server->windowmenu_view = 0;
+        if (sym == XKB_KEY_Escape) {
+            server->consumed_keys[idx] = true;
+            return;
+        }
+    }
     if (!pressed && server->consumed_keys[idx]) {
         server->consumed_keys[idx] = false;
         return;
@@ -2431,6 +2507,7 @@ int main(int argc, char **argv) {
     server.layers[LAYER_OVERLAY] = wlr_scene_tree_create(&server.scene->tree);
     server.fullscreen_tree = wlr_scene_tree_create(&server.scene->tree);
     server.switcher = switcher_create(&server.scene->tree);
+    server.windowmenu = windowmenu_create(&server.scene->tree);
 
     /* Make the stacking explicit instead of relying on tree creation order:
      * background, bottom, normal windows, top, overlay, fullscreen. */

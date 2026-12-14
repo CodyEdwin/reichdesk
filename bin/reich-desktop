@@ -592,7 +592,8 @@ class Desktop(Gtk.Window):
         self.menu.show([
             ("Open Terminal", lambda: self.spawn(["foot"])),
             ("File Manager", lambda: self.spawn(
-                ["pcmanfm", os.path.expanduser("~")])),
+                ["env", "GDK_BACKEND=x11", "pcmanfm",
+                 os.path.expanduser("~")])),
             ("Settings", lambda: self.spawn(["reich-settings"])),
             ("Reload Icons", self.reload),
             ("Arrange by Name", self.arrange_by_name),
@@ -641,7 +642,9 @@ class Desktop(Gtk.Window):
 
     def open_path(self, path):
         if os.path.isdir(path):
-            self.spawn(["pcmanfm", path])
+            # pcmanfm must run on XWayland so our server-side titlebar (and
+            # its window menu) applies instead of GTK's CSD headerbar.
+            self.spawn(["env", "GDK_BACKEND=x11", "pcmanfm", path])
             return
         try:
             Gio.AppInfo.launch_default_for_uri(

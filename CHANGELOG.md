@@ -1,5 +1,25 @@
 # Changelog — reichdesk
 
+## 0.22.0 — 2026-12-14
+
+- **Window operations menu** on server-side (X11) titlebars: right-click opens a
+  compositor-rendered card above the scene with Maximize/Restore, Minimize and
+  Close (hover highlight, opaque card, click-outside/Escape dismiss). Rendering
+  lives in `windowmenu.c`, mirroring the switcher's CPU-buffer approach, so no
+  separate client is spawned.
+- Right- or middle-click on our titlebars no longer starts a move (previously
+  any button on the titlebar entered the drag path).
+- File manager integration: `reich-desktop` and the packaged PCManFM entry now
+  launch pcmanfm with `GDK_BACKEND=x11`, so it gets our server-side titlebar
+  (and the window menu) instead of a GTK CSD headerbar. Bootstrap ships the
+  overridden `.desktop` file.
+- Verified: menu shows Maximize or Restore according to state, maximizes,
+  restores, minimizes, closes; outside click and Escape dismiss; hover works;
+  right-click no longer drags.
+- Limits: window menu applies to X11/server-decorated windows only (Wayland
+  apps keep CSD); it intentionally has no Move/Resize items — those stay on
+  titlebar drag and Alt+drag/resize.
+
 ## 0.21.0 — 2026-12-14
 
 - **Clock calendar**: the panel clock is a flat button; clicking opens a
