@@ -9,8 +9,8 @@ import tempfile
 
 DEFAULTS = {
     "font_family": "JetBrainsMono Nerd Font",
-    "font_size": 12,
-    "panel_height": 30,
+    "font_size": 15,
+    "panel_height": 40,
     "panel_position": "top",
     "icon_size": 44,
     "panel_bg": "#08040f",

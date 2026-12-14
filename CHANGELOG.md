@@ -1,5 +1,30 @@
 # Changelog — reichdesk
 
+## 0.30.8 — 2026-12-14
+
+- **Windows no longer look broken / low-contrast.** GTK apps were light even
+  with a dark settings.ini because GTK reads theme + font from GSettings/dconf.
+  The session now seeds `Adwaita` + prefer-dark, the `ReichArch` icon theme and
+  the JetBrains Mono UI font at start (`sync_gtk_theme`), so Pcmanfm and other
+  GTK clients render dark with the purple/green icons.
+- **Terminal titlebar fixed.** foot only uses CSDs (no xdg-decoration manager)
+  and defaults the CSD titlebar to its foreground colour, i.e. white. Ship
+  `assets/foot.ini` with a theme-matched dark palette, dark CSD titlebar,
+  purple/green buttons, and a larger 15pt font.
+- **Stray titlebar removed.** X11 helper toplevels that create a surface but
+  never map left their decor buffer visible at the output origin (a "pcmanfm"/
+  "Window" strip across the top). View trees are now disabled until map.
+- **Cleaner wallpaper.** Removed the 1px-every-3px green scanline overlay and
+  the teal horizon line from `reich-bg`; the desktop is a smooth purple
+  gradient instead of visible banding.
+- **Readable defaults on a phone.** Panel/UI font 12 -> 15 px and panel height
+  30 -> 40 px.
+- Session bus: an inherited `DBUS_SESSION_BUS_ADDRESS` is only reused when its
+  socket still exists, so dconf/portals keep working after a restart.
+- Verified: Pcmanfm (XWayland, server decor) and foot are dark with the
+  ReichArch icons; green prompt; no stray titlebar; double-click maximize/
+  restore on the X11 titlebar; dconf theme sync reapplies after a fresh start.
+
 ## 0.30.7 — 2026-12-14
 
 - **Runtime output sizing**: `REICHDESK_OUTPUT=WxH` at startup and the panel IPC

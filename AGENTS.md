@@ -48,6 +48,9 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.30.8 — dark GTK theming via dconf sync + ReichArch icons; themed foot CSD
+  (foot.ini); unmapped-X11 stray decor fixed (hide view until map); wallpaper
+  scanlines/horizon removed; 15px UI font, 40px panel; stale-bus detection.
 - 0.30.7 — runtime output sizing (REICHDESK_OUTPUT + IPC `output WxH`);
   reich-display forwards viewer type 7; app asks for its surface size and
   handles live frame-size changes. Verified 1534→1280→1534.

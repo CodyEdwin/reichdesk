@@ -2058,9 +2058,11 @@ static void server_new_xwayland_surface(struct wl_listener *listener,
         free(view);
         return;
     }
-    /* Override-redirect surfaces are unmanaged: no titlebar buffer at all.
-       Creating one and only hiding it on map left a stray "Window" card at
-       the output origin when the panel moved to the bottom. */
+    /* Hide the view (and its decor) until it actually maps. Non-override
+       X11 surfaces can stay unmapped (helper/utility toplevels); an initially
+       visible decor buffer would otherwise paint a stray titlebar at the
+       output origin. */
+    wlr_scene_node_set_enabled(&view->v.tree->node, false);
     if (!xs->override_redirect) {
         view->decor = decor_create(view->v.tree, WINDOW_W);
     }
