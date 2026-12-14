@@ -389,6 +389,7 @@ class RenameCard:
         self.name = name
         self.path = path
         self.entry.set_text(name)
+        self.entry.select_region(0, -1)
         width, height = self.desktop.output_size()
         left = max(0, min(int(x) - 24, width - RENAME_WIDTH - 4))
         top = max(0, min(int(y) + 56, height - 150))
@@ -1116,6 +1117,7 @@ class Desktop(Gtk.Window):
 
     def on_desktop_menu(self, _gesture, _n, x, y):
         self.menu.show([
+            ("New Folder", self.new_folder),
             ("Open Terminal", lambda: self.spawn(["foot"])),
             ("File Manager", lambda: self.spawn(
                 ["env", "GDK_BACKEND=x11", "pcmanfm",
@@ -1141,6 +1143,34 @@ class Desktop(Gtk.Window):
         rows.append((label, lambda: self.trash_names(names)))
         px, py = self.placements.get(name, (0, 0))
         self.menu.show(rows, px + x, py + y)
+
+    def new_folder(self):
+        directory = self.desktop_dir()
+        try:
+            os.makedirs(directory, exist_ok=True)
+            name = "Untitled Folder"
+            counter = 2
+            path = os.path.join(directory, name)
+            while os.path.exists(path):
+                name = "Untitled Folder %d" % counter
+                counter += 1
+                path = os.path.join(directory, name)
+            os.mkdir(path)
+        except OSError as exc:
+            self.alert("Could not create folder: %s"
+                       % (exc.strerror or str(exc)))
+            return
+        self.reload()
+        self.select(name)
+        self.open_rename(name, path)
+
+    def alert(self, message):
+        try:
+            dialog = Gtk.AlertDialog()
+            dialog.set_message(message)
+            dialog.show(self)
+        except Exception:
+            print("reich-desktop: " + message, file=sys.stderr)
 
     def open_rename(self, name, path):
         px, py = self.placements.get(name, (0, 0))

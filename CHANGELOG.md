@@ -1,5 +1,16 @@
 # Changelog — reichdesk
 
+## 0.28.11 — 2026-12-14
+
+- Desktop **New Folder** menu action: creates a unique `Untitled Folder` /
+  `Untitled Folder N`, selects it and opens the rename card. The rename entry
+  now selects its existing text, so typing replaces the default name.
+- Verified via RFB: created and renamed a folder to `demo`; the icon landed in
+  the next grid cell and `desktop-icons.json` recorded it; removing the folder
+  prunes the placement on reload.
+- Limits: names are "Untitled Folder" + counter; the rename card ignores keys
+  typed before its entry gains focus (documented, intentional).
+
 ## 0.28.10 — 2026-12-14
 
 - Desktop **Home/End** focus the first/last icon in visual grid order;
