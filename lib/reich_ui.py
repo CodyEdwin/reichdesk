@@ -184,6 +184,15 @@ label.batt { color: #43c07a; }
 }
 .notify-title { color: %(fg)s; font-weight: bold; }
 .notify-body { color: #aeb9c6; }
+.notify-history {
+    background-color: %(bg)s; border: 1px solid #223040;
+    border-radius: 8px; padding: 8px;
+}
+.notify-history-row { border-bottom: 1px solid #223040; padding: 6px 2px; }
+.notify-history-app { color: %(accent)s; font-size: %(small)dpx; }
+.notify-history-time { color: %(dim)s; font-size: %(small)dpx; }
+.notify-history-summary { color: %(fg)s; font-weight: bold; }
+.notify-history-body { color: #aeb9c6; }
 """ % {
         "bg": cfg["panel_bg"],
         "fg": cfg["panel_fg"],

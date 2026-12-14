@@ -41,6 +41,8 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.28.13 — notification history bell + persisted card, Clear, DND sync;
+  verified card/suppression/clear.
 - 0.28.12 — desktop .desktop launcher icons (name/icon, NoDisplay filter,
   double-click launch, Terminal=true via foot, Exec/Path handling); verified.
 - 0.28.11 — desktop New Folder action with auto-rename and select-all; verified

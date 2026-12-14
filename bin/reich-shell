@@ -110,6 +110,68 @@ def save_dnd(enabled):
         return False
 
 
+def history_path():
+    home = os.path.expanduser("~")
+    return os.path.join(home, ".config", "reichdesk",
+                        "notifications-history.json")
+
+
+def load_history():
+    try:
+        with open(history_path(), encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, list):
+        return []
+    out = []
+    for item in data[:50]:
+        if not isinstance(item, dict):
+            continue
+        try:
+            nid = int(item.get("nid", 0))
+            stamp = int(item.get("time", 0))
+        except (TypeError, ValueError):
+            continue
+        out.append({
+            "nid": nid,
+            "app": str(item.get("app") or "Notification"),
+            "summary": str(item.get("summary") or ""),
+            "body": str(item.get("body") or ""),
+            "time": stamp,
+        })
+    return out
+
+
+def save_history(entries):
+    target = history_path()
+    try:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        temp = target + ".tmp"
+        with open(temp, "w", encoding="utf-8") as handle:
+            json.dump(entries[:50], handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, target)
+    except OSError:
+        pass
+
+
+def relative_time(stamp):
+    try:
+        stamp = int(stamp)
+    except (TypeError, ValueError):
+        return ""
+    delta = max(0, int(time.time()) - stamp)
+    if delta < 60:
+        return "now"
+    if delta < 3600:
+        return "%dm" % (delta // 60)
+    if delta < 86400:
+        return "%dh" % (delta // 3600)
+    return time.strftime("%d %b", time.localtime(stamp))
+
+
 class Notifications:
     """org.freedesktop.Notifications host rendered as layer-shell cards."""
 
@@ -119,6 +181,9 @@ class Notifications:
         self.active = {}
         self.win = None
         self.box = None
+        self.history = load_history()
+        self.unseen = 0
+        self.on_change = None
         self.dnd = load_dnd()
         try:
             self.conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
@@ -164,7 +229,7 @@ class Notifications:
     def on_call(self, conn, sender, path, interface, method, params, invocation):
         try:
             if method == "Notify":
-                (_app, replaces, _icon, summary, body, _actions,
+                (app, replaces, _icon, summary, body, _actions,
                  _hints, timeout) = params.unpack()
                 if replaces:
                     nid = replaces
@@ -172,6 +237,7 @@ class Notifications:
                 else:
                     nid = self.next_id
                     self.next_id += 1
+                self.record(nid, app, summary, body)
                 self.show(nid, summary, body, timeout)
                 invocation.return_value(GLib.Variant("(u)", (nid,)))
             elif method == "CloseNotification":
@@ -197,6 +263,37 @@ class Notifications:
         if self.dnd:
             for nid in list(self.active):
                 self.close(nid)
+        if self.on_change is not None:
+            self.on_change()
+
+    def record(self, nid, app, summary, body):
+        self.history = [entry for entry in self.history
+                        if entry.get("nid") != nid]
+        self.history.insert(0, {
+            "nid": int(nid),
+            "app": app or "Notification",
+            "summary": summary or "",
+            "body": body or "",
+            "time": int(time.time()),
+        })
+        self.history = self.history[:50]
+        self.unseen += 1
+        save_history(self.history)
+        if self.on_change is not None:
+            self.on_change()
+
+    def mark_seen(self):
+        if self.unseen:
+            self.unseen = 0
+            if self.on_change is not None:
+                self.on_change()
+
+    def clear_history(self):
+        self.history = []
+        self.unseen = 0
+        save_history(self.history)
+        if self.on_change is not None:
+            self.on_change()
 
     def show(self, nid, summary, body, timeout):
         # Do-not-disturb accepts the call but does not draw a card.
@@ -468,6 +565,13 @@ class Shell(Gtk.Window):
         self.traybox.set_margin_start(8)
         box.append(self.traybox)
         self.tray = reich_tray.Tray(self.get_application(), self.traybox)
+        self.notify_btn = Gtk.Button()
+        self.notify_btn.add_css_class("apps")
+        self.notify_btn.set_margin_start(6)
+        self.notify_btn.set_tooltip_text("Notifications")
+        self.notify_btn.connect("clicked",
+                                lambda *_: self.toggle_notifications())
+        box.append(self.notify_btn)
         self.session_win = None
         self.session_hover = False
         self.calendar_win = None
@@ -475,6 +579,10 @@ class Shell(Gtk.Window):
         self.calendar_hover = False
         self.calendar_timeout = 0
         self.session_timeout = 0
+        self.notify_win = None
+        self.notify_list = None
+        self.notify_dnd = None
+        self.notify_syncing = False
         self.task_menu = TaskMenu(self)
 
         # Gtk.Label is not reliably pickable; a flat button gives the clock
@@ -575,6 +683,152 @@ class Shell(Gtk.Window):
         if self.calendar_win is not None:
             self.calendar_win.set_visible(False)
 
+    def ensure_notify_history(self):
+        if self.notify_win is not None:
+            return
+        win = Gtk.Window(application=self.get_application())
+        win.set_decorated(False)
+        LayerShell.init_for_window(win)
+        LayerShell.set_namespace(win, "reich-notification-history")
+        LayerShell.set_layer(win, LayerShell.Layer.OVERLAY)
+        LayerShell.set_anchor(win, LayerShell.Edge.LEFT, True)
+        LayerShell.set_exclusive_zone(win, 0)
+        LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.NONE)
+        win.set_default_size(340, -1)
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        card.add_css_class("notify-history")
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        title = Gtk.Label(label="Notifications")
+        title.set_xalign(0)
+        title.set_hexpand(True)
+        title.add_css_class("notify-title")
+        clear = Gtk.Button(label="Clear")
+        clear.connect("clicked", self.on_clear_notifications)
+        close = Gtk.Button(label="Close")
+        close.connect("clicked", self.hide_notify_history)
+        header.append(title)
+        header.append(clear)
+        header.append(close)
+        card.append(header)
+        self.notify_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,
+                                   spacing=4)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_child(self.notify_list)
+        scroll.set_min_content_height(140)
+        scroll.set_max_content_height(420)
+        scroll.set_propagate_natural_height(True)
+        card.append(scroll)
+        self.notify_dnd = Gtk.CheckButton(label="Do not disturb")
+        self.notify_dnd.connect("toggled", self.on_notify_dnd)
+        card.append(self.notify_dnd)
+        win.set_child(card)
+        self.notify_win = win
+
+    def refresh_notify_history(self):
+        if self.notify_list is None:
+            return
+        child = self.notify_list.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            self.notify_list.remove(child)
+            child = nxt
+        notifications = getattr(self.get_application(), "notifications", None)
+        entries = notifications.history if notifications is not None else []
+        if not entries:
+            empty = Gtk.Label(label="No notifications yet.")
+            empty.set_xalign(0)
+            empty.add_css_class("notify-body")
+            self.notify_list.append(empty)
+        else:
+            for entry in entries:
+                row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                row.add_css_class("notify-history-row")
+                head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,
+                               spacing=6)
+                app = Gtk.Label(label=entry.get("app") or "Notification")
+                app.set_xalign(0)
+                app.set_hexpand(True)
+                app.add_css_class("notify-history-app")
+                when = Gtk.Label(label=relative_time(entry.get("time")))
+                when.add_css_class("notify-history-time")
+                head.append(app)
+                head.append(when)
+                row.append(head)
+                summary = Gtk.Label(label=entry.get("summary") or "")
+                summary.set_xalign(0)
+                summary.set_wrap(True)
+                summary.set_max_width_chars(40)
+                summary.add_css_class("notify-history-summary")
+                row.append(summary)
+                body = entry.get("body") or ""
+                if body:
+                    text = Gtk.Label(label=body)
+                    text.set_xalign(0)
+                    text.set_wrap(True)
+                    text.set_max_width_chars(40)
+                    text.add_css_class("notify-history-body")
+                    row.append(text)
+                self.notify_list.append(row)
+        if self.notify_dnd is not None:
+            state = (bool(notifications.dnd)
+                     if notifications is not None else False)
+            if self.notify_dnd.get_active() != state:
+                self.notify_syncing = True
+                self.notify_dnd.set_active(state)
+                self.notify_syncing = False
+
+    def on_notify_dnd(self, button):
+        if self.notify_syncing:
+            return
+        notifications = getattr(self.get_application(), "notifications", None)
+        if notifications is not None:
+            notifications.set_dnd(button.get_active())
+
+    def on_clear_notifications(self, *_args):
+        notifications = getattr(self.get_application(), "notifications", None)
+        if notifications is not None:
+            notifications.clear_history()
+
+    def hide_notify_history(self, *_args):
+        if self.notify_win is not None:
+            self.notify_win.set_visible(False)
+
+    def toggle_notifications(self):
+        self.ensure_notify_history()
+        if self.notify_win.get_visible():
+            self.notify_win.set_visible(False)
+            return
+        self.hide_calendar()
+        self.hide_session_menu()
+        notifications = getattr(self.get_application(), "notifications", None)
+        if notifications is not None:
+            notifications.mark_seen()
+        self.refresh_notify_history()
+        ok, rect = self.notify_btn.compute_bounds(self)
+        left = 0
+        if ok:
+            left = int(rect.origin.x + rect.size.width / 2) - 170
+        left = max(0, min(left, self.width - 344))
+        LayerShell.set_margin(self.notify_win, LayerShell.Edge.LEFT, left)
+        if self.panel_bottom:
+            LayerShell.set_anchor(self.notify_win,
+                                  LayerShell.Edge.TOP, False)
+            LayerShell.set_anchor(self.notify_win,
+                                  LayerShell.Edge.BOTTOM, True)
+            LayerShell.set_margin(self.notify_win, LayerShell.Edge.BOTTOM,
+                                  int(self.ui["panel_height"]) + 2)
+            LayerShell.set_margin(self.notify_win, LayerShell.Edge.TOP, 0)
+        else:
+            LayerShell.set_anchor(self.notify_win,
+                                  LayerShell.Edge.BOTTOM, False)
+            LayerShell.set_anchor(self.notify_win,
+                                  LayerShell.Edge.TOP, True)
+            LayerShell.set_margin(self.notify_win, LayerShell.Edge.TOP,
+                                  int(self.ui["panel_height"]) + 2)
+            LayerShell.set_margin(self.notify_win, LayerShell.Edge.BOTTOM, 0)
+        self.notify_win.present()
+
     def hide_session_menu(self):
         if self.session_timeout:
             GLib.source_remove(self.session_timeout)
@@ -600,6 +854,7 @@ class Shell(Gtk.Window):
             self.hide_calendar()
             return
         self.hide_session_menu()
+        self.hide_notify_history()
         ok, rect = self.clock.compute_bounds(self)
         left = 0
         if ok:
@@ -676,6 +931,11 @@ class Shell(Gtk.Window):
             self.hide_session_menu()
         else:
             self.hide_calendar()
+            self.hide_notify_history()
+            notifications = getattr(self.get_application(),
+                                    "notifications", None)
+            if notifications is not None:
+                self.dnd_btn.set_active(notifications.dnd)
             if self.panel_bottom:
                 LayerShell.set_anchor(self.session_win,
                                       LayerShell.Edge.TOP, False)
@@ -804,6 +1064,17 @@ class Shell(Gtk.Window):
             self.wsbox.append(b)
         return True
 
+    def update_bell(self):
+        notifications = getattr(self.get_application(), "notifications", None)
+        unseen = notifications.unseen if notifications is not None else 0
+        label = "\uf0f3"
+        if unseen:
+            label += " %d" % unseen
+        self.notify_btn.set_label(label)
+        if (self.notify_win is not None
+                and self.notify_win.get_visible()):
+            self.refresh_notify_history()
+
     def refresh_clock(self):
         self.clock.set_label(time.strftime("%H:%M"))
         return True
@@ -821,8 +1092,10 @@ class App(Gtk.Application):
         super().__init__(application_id="org.reicharch.Shell")
 
     def do_activate(self):
-        self.shell = Shell(self)
         self.notifications = Notifications(self)
+        self.shell = Shell(self)
+        self.notifications.on_change = self.shell.update_bell
+        self.shell.update_bell()
         self.shell.present()
 
 

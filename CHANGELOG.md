@@ -1,5 +1,17 @@
 # Changelog — reichdesk
 
+## 0.28.13 — 2026-12-14
+
+- **Notification history**: a panel bell with an unread count opens a persisted
+  history card (last 50) with app, summary, body and relative time, Clear, and
+  Do Not Disturb. Notifications are recorded before DND suppresses the card;
+  `~/.config/reichdesk/notifications-history.json` survives restarts. The
+  session menu and history card keep the DND checkbox in sync.
+- Verified: bell/count, history card, Clear, DND suppression while still
+  recording, and normal cards after DND off.
+- Limits: history is a flat list (no per-app grouping); old entries are capped
+  at 50; DND intentionally records suppressed notifications.
+
 ## 0.28.12 — 2026-12-14
 
 - **.desktop launcher icons** on the desktop: app name and icon, NoDisplay/
