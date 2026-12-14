@@ -982,9 +982,9 @@ static void ipc_send_state(struct ipc_client *c) {
         view_identity(v, app, sizeof(app), title, sizeof(title));
         char state = v == s->focused_view ? 'f'
                                          : (v->minimized ? 'm' : '-');
-        ipc_write(c, "window\t%d\t%d\t%c\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n",
+        ipc_write(c, "window\t%d\t%d\t%c\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\n",
                   v->id, v->workspace, state, app, title, v->x, v->y, v->w,
-                  v->h, v->sticky ? 1 : 0);
+                  v->h, v->sticky ? 1 : 0, v->on_top ? 1 : 0);
     }
     ipc_write(c, "end\n");
 }
@@ -1048,6 +1048,26 @@ static void ipc_handle_command(struct server *s, char *line) {
                 } else {
                     view_maximize(v);
                 }
+            }
+        }
+    } else if (strcmp(cmd, "ontop") == 0) {
+        char *arg = strtok_r(NULL, " \t", &save);
+        if (arg != NULL) {
+            struct view *v = view_by_id(s, atoi(arg));
+            if (v != NULL) {
+                v->on_top = !v->on_top;
+                view_raise(v);
+                ipc_broadcast(s);
+            }
+        }
+    } else if (strcmp(cmd, "sticky") == 0) {
+        char *arg = strtok_r(NULL, " \t", &save);
+        if (arg != NULL) {
+            struct view *v = view_by_id(s, atoi(arg));
+            if (v != NULL) {
+                v->sticky = !v->sticky;
+                view_sync(s);
+                ipc_broadcast(s);
             }
         }
     } else if (strcmp(cmd, "showdesktop") == 0) {

@@ -1,5 +1,16 @@
 # Changelog — reichdesk
 
+## 0.28.15 — 2026-12-14
+
+- Taskbar right-click menu now includes **Always on Top / Remove from Top** and
+  **Always on Visible Workspace / Only on This Workspace**, with labels that
+  reflect the current state. New IPC commands `ontop <id>` and `sticky <id>`;
+  the window snapshot carries on-top alongside sticky.
+- Verified on the foot and pcmanfm taskbar tabs: on-top label flips, sticky
+  keeps the window/taskbar visible across workspaces.
+- Limits: the menu labels are computed at open time (the menu closes on action);
+  there is no keyboard navigation for the taskbar menu.
+
 ## 0.28.14 — 2026-12-14
 
 - **Sticky windows**: "Always on Visible Workspace" in the X11 window menu.

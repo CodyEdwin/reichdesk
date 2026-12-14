@@ -352,7 +352,7 @@ class TaskMenu:
         LayerShell.set_anchor(win, LayerShell.Edge.LEFT, True)
         LayerShell.set_exclusive_zone(win, 0)
         LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.NONE)
-        win.set_default_size(190, -1)
+        win.set_default_size(240, -1)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         box.add_css_class("panel-menu")
         win.set_child(box)
@@ -363,10 +363,11 @@ class TaskMenu:
         self.win = win
         self.box = box
 
-    def show(self, view_id, button, x, y):
+    def show(self, window, button, x, y):
         self.ensure()
         self.shell.hide_calendar()
         self.shell.hide_session_menu()
+        view_id = window["id"]
         child = self.box.get_first_child()
         while child is not None:
             nxt = child.get_next_sibling()
@@ -375,6 +376,10 @@ class TaskMenu:
         rows = (
             ("Activate", "activate %d" % view_id),
             ("Maximize / Restore", "togglemax %d" % view_id),
+            ("Remove from Top" if window.get("on_top") else "Always on Top",
+             "ontop %d" % view_id),
+            ("Only on This Workspace" if window.get("sticky")
+             else "Always on Visible Workspace", "sticky %d" % view_id),
             ("Minimize", "minimize %d" % view_id),
             ("Close", "close %d" % view_id),
         )
@@ -391,7 +396,7 @@ class TaskMenu:
         left = 0
         if ok:
             left = int(rect.origin.x) + x
-        left = max(0, min(left, self.shell.width - 194))
+        left = max(0, min(left, self.shell.width - 244))
         LayerShell.set_margin(self.win, LayerShell.Edge.LEFT, left)
         if self.shell.panel_bottom:
             LayerShell.set_anchor(self.win, LayerShell.Edge.TOP, False)
@@ -488,6 +493,7 @@ class Ipc:
                     "app": parts[4],
                     "title": parts[5],
                     "sticky": len(parts) >= 11 and parts[10] == "1",
+                    "on_top": len(parts) >= 12 and parts[11] == "1",
                 })
             except ValueError:
                 pass
@@ -1000,7 +1006,7 @@ class Shell(Gtk.Window):
 
     def render_ipc(self, ws, windows):
         sig = (ws, tuple((w["id"], w["ws"], w["state"], w["sticky"],
-                          w["title"]) for w in windows))
+                          w["on_top"], w["title"]) for w in windows))
         if sig == self.last_ipc:
             return
         self.last_ipc = sig
@@ -1031,7 +1037,7 @@ class Shell(Gtk.Window):
             right = Gtk.GestureClick()
             right.set_button(3)
             right.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-            right.connect("pressed", self.on_task_menu, b, w["id"])
+            right.connect("pressed", self.on_task_menu, b, w)
             b.add_controller(right)
             click = Gtk.GestureClick()
             click.set_button(2)
@@ -1040,9 +1046,9 @@ class Shell(Gtk.Window):
             b.add_controller(click)
             self.taskbox.append(b)
 
-    def on_task_menu(self, gesture, _n, x, y, button, view_id):
+    def on_task_menu(self, gesture, _n, x, y, button, window):
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)
-        self.task_menu.show(view_id, button, x, y)
+        self.task_menu.show(window, button, x, y)
 
     def refresh_ws(self):
         try:
