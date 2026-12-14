@@ -1,5 +1,20 @@
 # Changelog — reichdesk
 
+## 0.30.7 — 2026-12-14
+
+- **Runtime output sizing**: `REICHDESK_OUTPUT=WxH` at startup and the panel IPC
+  command `output W H` resize the headless output (640..4096 x 480..4096).
+  Windows are clamped into the new workarea, maximized views refill it, the
+  cursor is kept inside, and the output repaints.
+- `reich-display` accepts the viewer's control message (type 7) and forwards
+  the requested size to `reich-comp.sock`, so the app can ask for one pixel per
+  view pixel on any phone/tablet.
+- The default remains 1534x720 for the phone; portable Arch sessions set the
+  env (e.g. `REICHDESK_OUTPUT=1920x1080`) before starting reichdesk.
+- Verified live 1534→1280→1534 (grim sizes and panel/window relayout) and the
+  app's live frame resize + reconnect restoring its surface size.
+- Limits: one output; no per-output configuration or hotplug.
+
 ## 0.30.6 — 2026-12-14
 
 - **Desktop matches the phone view**: the headless output is now 1534x720 (the

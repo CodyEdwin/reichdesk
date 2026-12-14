@@ -48,6 +48,9 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.30.7 — runtime output sizing (REICHDESK_OUTPUT + IPC `output WxH`);
+  reich-display forwards viewer type 7; app asks for its surface size and
+  handles live frame-size changes. Verified 1534→1280→1534.
 - 0.30.6 — output 1534x720 to fill the phone; app-controlled cursor overlay
   (default off; 🖱/M toggle for immersive shapes); motion frames only while
   overlay is on.

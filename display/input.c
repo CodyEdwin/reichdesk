@@ -20,6 +20,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include "display.h"
+#include "ipc.h"
 #include "util.h"
 
 static void pointer_frame(struct server *s) {
@@ -192,6 +193,9 @@ void input_handle(struct server *s, const uint32_t msg[5]) {
 		break;
 	case 6:
 		input_modifiers(s, msg[1]);
+		break;
+	case 7:
+		display_request_output((int)msg[1], (int)msg[2]);
 		break;
 	case 8:
 		s->overlay_cursor = msg[1] != 0;

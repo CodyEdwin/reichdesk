@@ -18,6 +18,8 @@
  *     type 5 char     a=Unicode code point (US layout)
  *     type 6 mods     a=XKB modifier mask (Shift 1, Lock 2, Ctrl 4,
  *                     Alt 8, Num 16, Super 64); sent before key events
+ *     type 7 output   a=width, b=height: ask the compositor to resize the
+ *                     headless output (matches the viewer surface)
  *     type 8 overlay  a=1 composite the cursor into frames / a=0 no cursor
  */
 

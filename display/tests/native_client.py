@@ -83,6 +83,12 @@ class Bridge:
     def modifiers(self, mask):
         self.send(6, mask)
 
+    def output(self, width, height):
+        self.send(7, width, height)
+
+    def cursor_overlay(self, on):
+        self.send(8, 1 if on else 0)
+
     def key(self, code, pressed, mods=None):
         if mods is not None:
             self.modifiers(mods)
@@ -135,6 +141,7 @@ USAGE = """usage:
   native_client.py char TEXT
   native_client.py key CODE down|up
   native_client.py mods MASK
+  native_client.py output WIDTH HEIGHT
   native_client.py scroll X Y PIXELS
 """
 
@@ -161,6 +168,8 @@ def main(argv):
             bridge.key(int(argv[2]), argv[3] == "down")
         elif cmd == "mods" and len(argv) == 3:
             bridge.modifiers(int(argv[2]))
+        elif cmd == "output" and len(argv) == 4:
+            bridge.output(int(argv[2]), int(argv[3]))
         elif cmd == "scroll" and len(argv) == 5:
             bridge.motion(int(argv[2]), int(argv[3]))
             bridge.axis(False, int(argv[4]))

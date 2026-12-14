@@ -63,8 +63,13 @@
 #include "windowmenu.h"
 #include <wlr/util/log.h>
 
-#define OUTPUT_W 1534
-#define OUTPUT_H 720
+#define DEFAULT_output_w 1534
+#define DEFAULT_output_h 720
+/* Runtime output size (single headless output). Kept in globals so the
+ * portable build can use REICHDESK_OUTPUT/ipc rather than a compile-time
+ * phone size. */
+static int output_w = DEFAULT_output_w;
+static int output_h = DEFAULT_output_h;
 #define WINDOW_W 900
 #define WINDOW_H 620
 #define WORKSPACES 4
@@ -342,7 +347,7 @@ static void server_new_output(struct wl_listener *listener, void *data) {
     if (!wl_list_empty(&output->modes)) {
         wlr_output_state_set_mode(&state, wlr_output_preferred_mode(output));
     } else {
-        wlr_output_state_set_custom_mode(&state, OUTPUT_W, OUTPUT_H, 0);
+        wlr_output_state_set_custom_mode(&state, output_w, output_h, 0);
     }
     if (!wlr_output_commit_state(output, &state)) {
         wlr_log(WLR_ERROR, "output commit failed");
@@ -666,7 +671,7 @@ static void view_cycle_focus(struct server *s) {
         if (count > 0) {
             int height = count * 26 + 20;
             switcher_show(s->switcher, entries, count, s->focused_view->id,
-                          (OUTPUT_W - 480) / 2, (OUTPUT_H - height) / 2,
+                          (output_w - 480) / 2, (output_h - height) / 2,
                           s->ui.font_family, s->ui.font_size);
             s->switcher_active = true;
         }
@@ -730,8 +735,8 @@ void view_set_fullscreen(struct view *v, bool on) {
         wlr_scene_node_reparent(&v->tree->node, s->fullscreen_tree);
         v->x = 0;
         v->y = 0;
-        v->w = OUTPUT_W;
-        v->h = OUTPUT_H;
+        v->w = output_w;
+        v->h = output_h;
         if (v->kind == VIEW_XDG) {
             struct xdg_view *xv = v->impl;
             wlr_xdg_toplevel_set_fullscreen(xv->xdg->toplevel, true);
@@ -1033,6 +1038,73 @@ static struct view *view_by_id(struct server *s, int id) {
     return NULL;
 }
 
+static void set_output_size(struct server *s, int w, int h) {
+    if (w < 640 || h < 480 || w > 4096 || h > 4096) {
+        return;
+    }
+    if (w == output_w && h == output_h) {
+        return;
+    }
+    int old_w = output_w;
+    int old_h = output_h;
+    output_w = w;
+    output_h = h;
+    if (s->output != NULL) {
+        struct wlr_output_state state;
+        wlr_output_state_init(&state);
+        wlr_output_state_set_custom_mode(&state, w, h, 0);
+        if (!wlr_output_commit_state(s->output, &state)) {
+            wlr_log(WLR_ERROR, "output resize %dx%d failed", w, h);
+            wlr_output_state_finish(&state);
+            output_w = old_w;
+            output_h = old_h;
+            return;
+        }
+        wlr_output_state_finish(&state);
+    }
+    struct wlr_box wa = workarea(s);
+    struct view *v;
+    wl_list_for_each(v, &s->views, link) {
+        if (!v->mapped || v->surface == NULL) {
+            continue;
+        }
+        if (v->maximized) {
+            view_set_geometry(v, wa.x, wa.y, wa.width, wa.height);
+            continue;
+        }
+        int nw = v->w < wa.width ? v->w : wa.width;
+        int nh = v->h < wa.height ? v->h : wa.height;
+        int nx = v->x;
+        int ny = v->y;
+        if (nx < wa.x) {
+            nx = wa.x;
+        }
+        if (nx + nw > wa.x + wa.width) {
+            nx = wa.x + wa.width - nw;
+        }
+        if (ny < wa.y) {
+            ny = wa.y;
+        }
+        if (ny + nh > wa.y + wa.height) {
+            ny = wa.y + wa.height - nh;
+        }
+        view_set_geometry(v, nx, ny, nw, nh);
+    }
+    if (s->cursor != NULL) {
+        if (s->cursor->x >= output_w) {
+            wlr_cursor_warp(s->cursor, NULL, output_w - 1, s->cursor->y);
+        }
+        if (s->cursor->y >= output_h) {
+            wlr_cursor_warp(s->cursor, NULL, s->cursor->x, output_h - 1);
+        }
+    }
+    if (s->output != NULL) {
+        wlr_output_schedule_frame(s->output);
+    }
+    ipc_broadcast(s);
+    wlr_log(WLR_INFO, "output size %dx%d", output_w, output_h);
+}
+
 static void ipc_handle_command(struct server *s, char *line) {
     char *save = NULL;
     char *cmd = strtok_r(line, " \t", &save);
@@ -1097,6 +1169,12 @@ static void ipc_handle_command(struct server *s, char *line) {
         }
     } else if (strcmp(cmd, "showdesktop") == 0) {
         toggle_show_desktop(s);
+    } else if (strcmp(cmd, "output") == 0) {
+        char *wa_arg = strtok_r(NULL, " \t", &save);
+        char *ha_arg = strtok_r(NULL, " \t", &save);
+        if (wa_arg != NULL && ha_arg != NULL) {
+            set_output_size(s, atoi(wa_arg), atoi(ha_arg));
+        }
     } else if (strcmp(cmd, "workspace") == 0) {
         char *arg = strtok_r(NULL, " \t", &save);
         if (arg != NULL) {
@@ -1656,7 +1734,7 @@ static void layer_view_configure(struct layer_view *view) {
     if (layer->output == NULL || !layer->initialized) {
         return;
     }
-    struct wlr_box full = {0, 0, OUTPUT_W, OUTPUT_H};
+    struct wlr_box full = {0, 0, output_w, output_h};
     struct wlr_box usable = full;
     wlr_scene_layer_surface_v1_configure(view->scene_layer, &full, &usable);
     view->configured = true;
@@ -2715,7 +2793,7 @@ static void cursor_button(struct wl_listener *listener, void *data) {
                 windowmenu_show(server->windowmenu, v->maximized, v->on_top,
                                 v->sticky, v->workspace + 1,
                                 server->cursor->x, server->cursor->y,
-                                OUTPUT_W, OUTPUT_H, server->ui.font_family,
+                                output_w, output_h, server->ui.font_family,
                                 server->ui.font_size);
                 wlr_seat_pointer_notify_frame(server->seat);
                 return;
@@ -3111,6 +3189,15 @@ int main(int argc, char **argv) {
     wl_list_init(&server.ipc_clients);
     server.workspace = 0;
     server.next_view_id = 1;
+    const char *output_env = getenv("REICHDESK_OUTPUT");
+    if (output_env != NULL) {
+        unsigned int ew = 0, eh = 0;
+        if (sscanf(output_env, "%ux%u", &ew, &eh) == 2 &&
+            ew >= 640 && ew <= 4096 && eh >= 480 && eh <= 4096) {
+            output_w = (int)ew;
+            output_h = (int)eh;
+        }
+    }
     server.display = wl_display_create();
     if (server.display == NULL) {
         wlr_log(WLR_ERROR, "wl_display_create failed");
@@ -3241,7 +3328,7 @@ int main(int argc, char **argv) {
         wlr_log(WLR_ERROR, "backend start failed");
         return 1;
     }
-    if (wlr_headless_add_output(server.backend, OUTPUT_W, OUTPUT_H) == NULL) {
+    if (wlr_headless_add_output(server.backend, output_w, output_h) == NULL) {
         wlr_log(WLR_ERROR, "headless output creation failed");
         return 1;
     }
