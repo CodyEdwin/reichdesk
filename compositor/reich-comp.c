@@ -153,6 +153,12 @@ struct server {
     struct wlr_scene_tree *layers[4];
     struct wlr_scene_tree *xdg_tree;
     struct wlr_scene_tree *fullscreen_tree;
+    struct wlr_scene_tree *drag_tree;
+    struct wlr_drag *drag;
+    struct wlr_scene_surface *drag_icon_node;
+    struct wl_listener drag_destroy;
+    struct wl_listener drag_icon_destroy;
+    bool drag_icon_listening;
     struct view *fullscreen_view;
     bool show_desktop;
     bool switcher_active;
@@ -180,6 +186,8 @@ struct server {
     struct wl_listener cursor_frame;
     struct wlr_xcursor_manager *xcursor_manager;
     struct wl_listener seat_request_cursor;
+    struct wl_listener seat_request_start_drag;
+    struct wl_listener seat_start_drag;
     struct wlr_surface *client_cursor;
     double client_cursor_hx, client_cursor_hy;
     struct wl_listener client_cursor_destroy;
@@ -2729,6 +2737,21 @@ static void pointer_motion(struct server *server, uint32_t time_msec) {
         return;
     }
     double sx = 0, sy = 0;
+    if (server->drag != NULL) {
+        /* DnD owns the pointer while a drag is in progress: keep the drag
+         * target in sync with the surface under the cursor and move the drag
+         * icon with it. */
+        struct wlr_surface *surface = pointer_update_focus(server, &sx, &sy);
+        if (surface != NULL) {
+            wlr_seat_pointer_notify_motion(server->seat, time_msec, sx, sy);
+        }
+        wlr_seat_pointer_notify_frame(server->seat);
+        if (server->drag_icon_node != NULL) {
+            wlr_scene_node_set_position(&server->drag_icon_node->buffer->node,
+                                        server->cursor->x, server->cursor->y);
+        }
+        return;
+    }
     if (server->pointer_down > 0 && server->pointer_focus != NULL) {
         /* Implicit grab: keep delivering to the pressed surface even when the
          * cursor is over another window (desktop icon drags, selections). */
@@ -2743,6 +2766,75 @@ static void pointer_motion(struct server *server, uint32_t time_msec) {
         wlr_seat_pointer_notify_motion(server->seat, time_msec, sx, sy);
     }
     wlr_seat_pointer_notify_frame(server->seat);
+}
+
+static void drag_icon_destroyed(struct wl_listener *listener, void *data) {
+    (void)data;
+    struct server *s =
+        wl_container_of(listener, s, drag_icon_destroy);
+    if (s->drag_icon_node != NULL) {
+        wlr_scene_node_destroy(&s->drag_icon_node->buffer->node);
+        s->drag_icon_node = NULL;
+    }
+    s->drag_icon_listening = false;
+}
+
+static void drag_destroyed(struct wl_listener *listener, void *data) {
+    (void)data;
+    struct server *s = wl_container_of(listener, s, drag_destroy);
+    /* wlroots asserts the drag's destroy listener list is empty before
+     * freeing it. */
+    wl_list_remove(&s->drag_destroy.link);
+    /* The icon is torn down with the drag without emitting its own destroy
+     * signal; drop our listener so wlroots' emptiness assertion holds. */
+    if (s->drag_icon_listening) {
+        wl_list_remove(&s->drag_icon_destroy.link);
+        s->drag_icon_listening = false;
+    }
+    if (s->drag_icon_node != NULL) {
+        wlr_scene_node_destroy(&s->drag_icon_node->buffer->node);
+        s->drag_icon_node = NULL;
+    }
+    s->drag = NULL;
+}
+
+/* A client (including XWayland translating Xdnd) started a drag. Accept it
+ * and render the drag icon above everything so the drop target can follow the
+ * pointer across windows and the desktop layer. */
+static void seat_start_drag(struct wl_listener *listener, void *data) {
+    struct server *s = wl_container_of(listener, s, seat_start_drag);
+    struct wlr_drag *drag = data;
+    s->drag = drag;
+    s->drag_destroy.notify = drag_destroyed;
+    wl_signal_add(&drag->events.destroy, &s->drag_destroy);
+    if (drag->icon != NULL && drag->icon->surface != NULL) {
+        s->drag_icon_node = wlr_scene_surface_create(s->drag_tree,
+                                                     drag->icon->surface);
+        if (s->drag_icon_node != NULL) {
+            wlr_scene_node_set_position(&s->drag_icon_node->buffer->node,
+                                        s->cursor->x, s->cursor->y);
+            s->drag_icon_destroy.notify = drag_icon_destroyed;
+            wl_signal_add(&drag->icon->events.destroy,
+                          &s->drag_icon_destroy);
+            s->drag_icon_listening = true;
+        }
+    }
+    wlr_log(WLR_INFO, "drag started (icon=%p)", (void *)drag->icon);
+}
+
+static void seat_request_start_drag(struct wl_listener *listener, void *data) {
+    struct server *s =
+        wl_container_of(listener, s, seat_request_start_drag);
+    struct wlr_seat_request_start_drag_event *event = data;
+    if (wlr_seat_validate_pointer_grab_serial(s->seat, event->origin,
+                                              event->serial)) {
+        /* A pointer drag needs the pointer grab; wlr_seat_start_drag() only
+         * starts the keyboard grab. */
+        wlr_seat_start_pointer_drag(s->seat, event->drag, event->serial);
+    } else {
+        wlr_log(WLR_DEBUG, "rejecting drag with invalid serial");
+        wlr_data_source_destroy(event->drag->source);
+    }
 }
 
 static void cursor_motion(struct wl_listener *listener, void *data) {
@@ -2856,6 +2948,13 @@ static void snap_on_release(struct server *s, struct view *v) {
 static void cursor_button(struct wl_listener *listener, void *data) {
     struct server *server = wl_container_of(listener, server, cursor_button);
     struct wlr_pointer_button_event *event = data;
+    if (server->drag != NULL) {
+        /* Button release ends the drop; the seat's drag grab handles it. */
+        wlr_seat_pointer_notify_button(server->seat, event->time_msec,
+                                       event->button, event->state);
+        wlr_seat_pointer_notify_frame(server->seat);
+        return;
+    }
     struct grab *g = &server->grab;
 
     uint32_t button_bit = 0;
@@ -3424,6 +3523,7 @@ int main(int argc, char **argv) {
     server.layers[LAYER_TOP] = wlr_scene_tree_create(&server.scene->tree);
     server.layers[LAYER_OVERLAY] = wlr_scene_tree_create(&server.scene->tree);
     server.fullscreen_tree = wlr_scene_tree_create(&server.scene->tree);
+    server.drag_tree = wlr_scene_tree_create(&server.scene->tree);
     server.switcher = switcher_create(&server.scene->tree);
     server.windowmenu = windowmenu_create(&server.scene->tree);
 
@@ -3435,6 +3535,7 @@ int main(int argc, char **argv) {
     wlr_scene_node_raise_to_top(&server.layers[LAYER_TOP]->node);
     wlr_scene_node_raise_to_top(&server.layers[LAYER_OVERLAY]->node);
     wlr_scene_node_raise_to_top(&server.fullscreen_tree->node);
+    wlr_scene_node_raise_to_top(&server.drag_tree->node);
 
     server.xdg_shell = wlr_xdg_shell_create(server.display, 3);
     server.xdg_decoration =
@@ -3462,6 +3563,11 @@ int main(int argc, char **argv) {
     server.seat_request_cursor.notify = seat_request_cursor;
     wl_signal_add(&server.seat->events.request_set_cursor,
                   &server.seat_request_cursor);
+    server.seat_request_start_drag.notify = seat_request_start_drag;
+    wl_signal_add(&server.seat->events.request_start_drag,
+                  &server.seat_request_start_drag);
+    server.seat_start_drag.notify = seat_start_drag;
+    wl_signal_add(&server.seat->events.start_drag, &server.seat_start_drag);
 
     server.xwayland = wlr_xwayland_create(server.display, server.compositor,
                                           false);

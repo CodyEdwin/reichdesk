@@ -557,6 +557,7 @@ class Desktop(Gtk.Window):
         motion = Gtk.EventControllerMotion()
         motion.connect("motion", self.on_pointer_motion)
         self.area.add_controller(motion)
+        self.install_drop_target()
 
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self.on_key)
@@ -619,6 +620,72 @@ class Desktop(Gtk.Window):
 
     def desktop_dir(self):
         return os.path.join(os.path.expanduser("~"), "Desktop")
+
+    # -- drag and drop ---------------------------------------------------
+
+    def install_drop_target(self):
+        """Accept files dropped from file managers / archive managers.
+
+        XFCE copies them to ~/Desktop; do the same (directories recursively)
+        and let the directory monitor refresh the icons.
+        """
+        for widget in (self, self.background, self.area):
+            target = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
+            target.connect("drop", self.on_file_drop)
+            widget.add_controller(target)
+
+    def on_file_drop(self, _target, value, _x, _y):
+        try:
+            files = list(value)
+        except TypeError:
+            try:
+                files = list(value.get_files())
+            except (AttributeError, TypeError):
+                files = [value]
+        paths = []
+        for item in files:
+            try:
+                path = item.get_path()
+            except AttributeError:
+                path = None
+            if path:
+                paths.append(path)
+        if not paths:
+            return False
+        directory = self.desktop_dir()
+        try:
+            os.makedirs(directory, exist_ok=True)
+        except OSError as exc:
+            print("reich-desktop: drop: %s" % exc, file=sys.stderr)
+            return False
+        copied = 0
+        for src in paths:
+            name = os.path.basename(src.rstrip(os.sep)) or "dropped"
+            dest = self.unique_dest(directory, name)
+            try:
+                if os.path.isdir(src) and not os.path.islink(src):
+                    shutil.copytree(src, dest, symlinks=True)
+                else:
+                    shutil.copy2(src, dest, follow_symlinks=False)
+                copied += 1
+            except OSError as exc:
+                print("reich-desktop: drop %s: %s" % (src, exc),
+                      file=sys.stderr)
+        if copied:
+            print("reich-desktop: dropped %d item(s) on the desktop" % copied,
+                  file=sys.stderr)
+            self.reload_deferred()
+            return True
+        return False
+
+    def unique_dest(self, directory, name):
+        base, ext = os.path.splitext(name)
+        dest = os.path.join(directory, name)
+        index = 1
+        while os.path.lexists(dest):
+            dest = os.path.join(directory, "%s (%d)%s" % (base, index, ext))
+            index += 1
+        return dest
 
     def clear(self):
         child = self.area.get_first_child()

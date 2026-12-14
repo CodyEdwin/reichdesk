@@ -1,5 +1,25 @@
 # Changelog — reichdesk
 
+## 0.31.3 — 2026-12-14
+
+- **Drag and drop into the desktop.** The compositor now accepts client drags
+  (`wlr_seat_start_pointer_drag`), renders the drag icon above every window,
+  moves the drop target with the pointer, and lets the seat consume the drop.
+  The drag/icon teardown removes its listeners before wlroots frees them (the
+  first attempt hit wlroots' emptiness assertions and killed the compositor).
+- The desktop icon layer (`reich-desktop`) accepts standard file drops
+  (`text/uri-list` / `Gdk.FileList`) and copies files and directories into
+  `~/Desktop` (collision-safe names, symlinks preserved). The directory monitor
+  refreshes the icons automatically.
+- **Limit: Engrampa cannot drag out under Wayland.** Engrampa's file-list drag
+  uses `XdndDirectSave` (XDS) only, an X11 protocol; a Wayland desktop cannot
+  receive it (upstream mate-desktop/engrampa#423). It worked in XFCE because
+  xfdesktop is X11. Workarounds: Engrampa's *Extract* to `~/Desktop`, or drag
+  from a URI-based file manager such as Thunar.
+- Verified: Engrampa starts a drag, the compositor shows the drag icon and
+  delivers the offer to the desktop, the desktop receives and rejects the
+  XDS-only types cleanly, and the compositor stays up across drops.
+
 ## 0.31.2 — 2026-12-14
 
 - **Fix: mouse wheel did nothing in Firefox.** The bridge only sent the

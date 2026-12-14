@@ -48,6 +48,9 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.31.3 — Wayland DnD plumbing (pointer drag grab, drag icon, focus, teardown
+  listeners) + desktop text/uri-list drop target copying into ~/Desktop.
+  Engrampa XDS drag-out remains X11-only (upstream limitation).
 - 0.31.2 — wheel scroll fix: type 3 carries discrete notches; helper sends
   axis_discrete for wheels (Firefox ignores continuous-only), axis for touch;
   start_display exports the session env.
