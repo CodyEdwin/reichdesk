@@ -1,5 +1,16 @@
 # Changelog — reichdesk
 
+## 0.28.6 — 2026-12-14
+
+- **Move to Workspace** in the X11 window menu: four Workspace 1..4 rows, with
+  the current workspace marked `*`. Labels map to the compositor's 0-based
+  internal indices (an off-by-one was caught and fixed before shipping).
+- Verified with a pcmanfm window: moved it to Workspace 2 through the menu,
+  switched workspaces with the panel, saw it there with `* Workspace 2` in the
+  menu, then moved it back to Workspace 1 and saw it reappear.
+- Limits: X11 window menu only; moving the focused window clears focus and
+  selects the next visible window on the current workspace.
+
 ## 0.28.5 — 2026-12-14
 
 - **Always on Top** in the X11 window menu: toggles a sticky stacking flag;

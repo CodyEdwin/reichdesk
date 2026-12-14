@@ -2235,6 +2235,12 @@ static void windowmenu_run(struct server *server, int action) {
         start_resize(v, WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM);
         server->grab_sticky = true;
         break;
+    case WINDOWMENU_WORKSPACE_1:
+    case WINDOWMENU_WORKSPACE_2:
+    case WINDOWMENU_WORKSPACE_3:
+    case WINDOWMENU_WORKSPACE_4:
+        view_move_workspace(v, action - WINDOWMENU_WORKSPACE_1);
+        break;
     case WINDOWMENU_CLOSE:
         view_close(v);
         break;
@@ -2312,9 +2318,9 @@ static void cursor_button(struct wl_listener *listener, void *data) {
             if (event->button == BTN_RIGHT) {
                 server->windowmenu_view = v->id;
                 windowmenu_show(server->windowmenu, v->maximized, v->on_top,
-                                server->cursor->x, server->cursor->y,
-                                OUTPUT_W, OUTPUT_H, server->ui.font_family,
-                                server->ui.font_size);
+                                v->workspace + 1, server->cursor->x,
+                                server->cursor->y, OUTPUT_W, OUTPUT_H,
+                                server->ui.font_family, server->ui.font_size);
                 wlr_seat_pointer_notify_frame(server->seat);
                 return;
             }

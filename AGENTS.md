@@ -41,6 +41,8 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.28.6 — Move to Workspace rows in the X11 window menu; current workspace
+  marked; 0-based mapping fixed; verified move/switch/return.
 - 0.28.5 — Always on Top in the X11 window menu; sticky stacking re-raises
   on-top views on focus; verified with two pcmanfm windows.
 - 0.28.4 — xdg popups re-constrain on parent move/resize with a translated

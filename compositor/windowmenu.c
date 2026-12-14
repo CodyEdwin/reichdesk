@@ -30,6 +30,7 @@ struct windowmenu {
     bool open;
     bool maximized;
     bool on_top;
+    int workspace;
     int hover;
     char font_family[64];
     double font_size;
@@ -75,7 +76,9 @@ static void rounded_rect(cairo_t *cr, double x, double y, double w, double h,
     cairo_close_path(cr);
 }
 
-static const char *item_label(bool maximized, bool on_top, int index) {
+static const char *item_label(bool maximized, bool on_top, int workspace,
+                              int index) {
+    static char ws_label[32];
     switch (index) {
     case WINDOWMENU_TOGGLE_MAXIMIZE:
         return maximized ? "Restore" : "Maximize";
@@ -87,6 +90,15 @@ static const char *item_label(bool maximized, bool on_top, int index) {
         return "Move";
     case WINDOWMENU_RESIZE:
         return "Resize";
+    case WINDOWMENU_WORKSPACE_1:
+    case WINDOWMENU_WORKSPACE_2:
+    case WINDOWMENU_WORKSPACE_3:
+    case WINDOWMENU_WORKSPACE_4: {
+        int n = index - WINDOWMENU_WORKSPACE_1 + 1;
+        snprintf(ws_label, sizeof(ws_label), "%sWorkspace %d",
+                 workspace == n ? "* " : "", n);
+        return ws_label;
+    }
     case WINDOWMENU_CLOSE:
         return "Close";
     default:
@@ -130,7 +142,8 @@ static void menu_render(struct windowmenu *menu) {
             cairo_set_source_rgb(cr, 0.84, 0.87, 0.90);
         }
         cairo_move_to(cr, 14, y + MENU_ROW / 2.0 + font_size / 2.0 - 3);
-        cairo_show_text(cr, item_label(menu->maximized, menu->on_top, i));
+        cairo_show_text(cr, item_label(menu->maximized, menu->on_top,
+                                               menu->workspace, i));
     }
 
     cairo_surface_flush(surface);
@@ -183,13 +196,15 @@ void windowmenu_destroy(struct windowmenu *menu) {
 }
 
 void windowmenu_show(struct windowmenu *menu, bool maximized, bool on_top,
-                     double x, double y, int output_w, int output_h,
-                     const char *font_family, double font_size) {
+                     int workspace, double x, double y, int output_w,
+                     int output_h, const char *font_family,
+                     double font_size) {
     if (menu == NULL) {
         return;
     }
     menu->maximized = maximized;
     menu->on_top = on_top;
+    menu->workspace = workspace;
     menu->hover = 0;
     if (font_family != NULL) {
         snprintf(menu->font_family, sizeof(menu->font_family), "%s",
