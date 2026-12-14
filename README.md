@@ -33,7 +33,8 @@ native Android-surface backend later.
 - **Our own compositor**: `reich-comp` (wlroots 0.20 scene graph) implements
   xdg-shell toplevels, layer-shell, screencopy, xdg-output, virtual
   pointer/keyboard input from wayvnc, and **XWayland** (verified with
-  pcmanfm). Clicking a window raises and focuses it; it is the default session
+  pcmanfm). Clicking a window raises and focuses it; xdg popups re-constrain
+  when their parent moves or resizes. It is the default session
   (`REICHDESK_COMPOSITOR=sway` keeps the fallback).
 - **Desktop icon layer** (`reich-desktop`): persisted grid placements, drag and
   drag-to-folder, rubber-band selection, Ctrl+click, Ctrl+A, Shift+arrow

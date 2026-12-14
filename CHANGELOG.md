@@ -1,5 +1,16 @@
 # Changelog — reichdesk
 
+## 0.28.4 — 2026-12-14
+
+- **XDG popups follow their parent**: the unconstrain box is translated into
+  the root toplevel's coordinate space, and popups are re-positioned (coalesced
+  through an idle source) when the parent view moves or resizes. Nested popups
+  walk to the root toplevel; layer-surface popups keep the previous global box.
+- Verified live with a GTK4 MenuButton/popover at the right edge and while
+  Alt+dragging the parent window with the popover open.
+- Limits: clients that close a popover on focus/move still close it; layer
+  popovers (panel) are not translated.
+
 ## 0.28.3 — 2026-12-14
 
 - **Shift+arrow range selection on the desktop**: Shift+Left/Right/Up/Down

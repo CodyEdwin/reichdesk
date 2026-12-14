@@ -109,6 +109,7 @@ struct server {
     double pointer_origin_y;
     struct wl_list views; /* MRU order, head is most recently focused */
     struct wl_list view_order; /* creation order, used by the panel taskbar */
+    struct wl_list popups; /* all xdg popups, for parent-move repositioning */
     struct view *focused_view;
     int workspace;
     int next_view_id;
@@ -433,6 +434,8 @@ static void view_apply(struct view *v) {
                                    content_h);
 }
 
+static void view_reposition_popups(struct view *v);
+
 static void view_set_geometry(struct view *v, int x, int y, int w, int h) {
     if (w < 120) {
         w = 120;
@@ -445,6 +448,9 @@ static void view_set_geometry(struct view *v, int x, int y, int w, int h) {
     v->w = w;
     v->h = h;
     view_apply(v);
+    /* Popups are children of the view tree, so they move with it; re-run
+     * their positioner constraints so they stay inside the workarea. */
+    view_reposition_popups(v);
 }
 
 static void view_set_active(struct view *v, bool active) {
@@ -1145,6 +1151,8 @@ struct popup_view {
     struct server *server;
     struct wlr_xdg_popup *popup;
     struct wlr_scene_tree *tree;
+    struct wl_list link; /* server->popups */
+    struct wl_event_source *position_idle;
     struct wl_listener map;
     struct wl_listener commit;
     struct wl_listener reposition;
@@ -1171,6 +1179,32 @@ static struct wlr_scene_tree *tree_for_surface(struct server *s,
     return s->xdg_tree;
 }
 
+/* The root toplevel view owning this popup, or NULL for a layer-surface
+ * popup (the panel). wlroots wants the unconstrain box in the root toplevel
+ * surface coordinate system, so a toplevel moves the box with it. */
+static struct view *popup_root_view(struct popup_view *pv) {
+    struct wlr_surface *parent = pv->popup->parent;
+    while (parent != NULL) {
+        struct wlr_xdg_surface *xdg =
+            wlr_xdg_surface_try_from_wlr_surface(parent);
+        if (xdg == NULL || xdg->role != WLR_XDG_SURFACE_ROLE_POPUP ||
+            xdg->popup == NULL) {
+            break;
+        }
+        parent = xdg->popup->parent;
+    }
+    if (parent == NULL) {
+        return NULL;
+    }
+    struct view *v;
+    wl_list_for_each(v, &pv->server->views, link) {
+        if (v->surface == parent) {
+            return v;
+        }
+    }
+    return NULL;
+}
+
 static void popup_position(struct popup_view *pv) {
     /* Scheduling a popup configure before xdg_surface.initialized aborts in
      * wlroots; the initial configure is the compositor's job only once the
@@ -1182,7 +1216,34 @@ static void popup_position(struct popup_view *pv) {
     struct wlr_box geo = pv->popup->current.geometry;
     wlr_scene_node_set_position(&pv->tree->node, geo.x, geo.y);
     struct wlr_box box = workarea(pv->server);
+    struct view *root = popup_root_view(pv);
+    if (root != NULL) {
+        box.x -= root->x;
+        box.y -= root->y;
+    }
     wlr_xdg_popup_unconstrain_from_box(pv->popup, &box);
+}
+
+static void popup_position_idle(void *data) {
+    struct popup_view *pv = data;
+    pv->position_idle = NULL;
+    popup_position(pv);
+}
+
+static void popup_schedule_position(struct popup_view *pv) {
+    if (pv->position_idle == NULL) {
+        pv->position_idle = wl_event_loop_add_idle(pv->server->event_loop,
+                                                   popup_position_idle, pv);
+    }
+}
+
+static void view_reposition_popups(struct view *v) {
+    struct popup_view *pv;
+    wl_list_for_each(pv, &v->server->popups, link) {
+        if (popup_root_view(pv) == v) {
+            popup_schedule_position(pv);
+        }
+    }
 }
 
 static void popup_map(struct wl_listener *listener, void *data) {
@@ -1220,10 +1281,15 @@ static void popup_destroy(struct wl_listener *listener, void *data) {
             focus_surface(server, NULL);
         }
     }
+    if (pv->position_idle != NULL) {
+        wl_event_source_remove(pv->position_idle);
+        pv->position_idle = NULL;
+    }
     wl_list_remove(&pv->map.link);
     wl_list_remove(&pv->commit.link);
     wl_list_remove(&pv->reposition.link);
     wl_list_remove(&pv->destroy.link);
+    wl_list_remove(&pv->link);
     /* The scene xdg-surface helper destroys its tree with the xdg surface. */
     free(pv);
 }
@@ -1252,6 +1318,7 @@ static void server_new_xdg_popup(struct wl_listener *listener, void *data) {
         return;
     }
     popup->base->data = pv->tree;
+    wl_list_insert(&server->popups, &pv->link);
     pv->map.notify = popup_map;
     pv->commit.notify = popup_commit;
     pv->reposition.notify = popup_reposition;
@@ -2610,6 +2677,7 @@ int main(int argc, char **argv) {
     struct server server = {0};
     wl_list_init(&server.views);
     wl_list_init(&server.view_order);
+    wl_list_init(&server.popups);
     wl_list_init(&server.ipc_clients);
     server.workspace = 0;
     server.next_view_id = 1;
