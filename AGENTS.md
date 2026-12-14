@@ -48,6 +48,9 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.30.4 — fixed the global pointer freeze after CSD headerbar drags
+  (`request_move` grab release/pointer_down accounting + button guard);
+  verified through direct and app input.
 - 0.30.3 — ReichArch icon theme (purple/green folders/Places/gear/terminal/
   refresh/exit/power/grid/search) + GTK settings; verified in the Start menu
   and desktop.

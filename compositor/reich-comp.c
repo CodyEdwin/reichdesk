@@ -74,6 +74,14 @@ struct grab {
     struct view *view;
     bool move;
     bool resize;
+    /* A client-requested move/resize (headerbar drag) arrives after the
+     * button press was already delivered to that client. Remember that so the
+     * release is still delivered and pointer_down is decremented; otherwise
+     * the implicit grab wedges and no window ever gets pointer focus again. */
+    bool press_delivered;
+    /* The click that commits a menu-initiated move/resize is swallowed, as is
+     * its matching release. */
+    bool swallow_release;
     uint32_t edges;
     double cx, cy;
     int sx, sy, sw, sh;
@@ -108,6 +116,7 @@ struct server {
      * the release must stay on the surface that got the press, even when the
      * cursor crosses a window. */
     int pointer_down;
+    uint32_t pointer_buttons;
     double pointer_origin_x;
     double pointer_origin_y;
     struct wl_list views; /* MRU order, head is most recently focused */
@@ -763,7 +772,9 @@ void view_set_fullscreen(struct view *v, bool on) {
  * requests (GTK headerbars, X11 _NET_WM_MOVERESIZE). */
 static void start_move(struct view *v) {
     struct grab *g = &v->server->grab;
-    if (g->view != NULL) {
+    if (g->view != NULL || v->server->pointer_buttons == 0) {
+        /* A client can request a move after its button was already released;
+         * starting a grab then would never see a release. */
         return;
     }
     if (v->fullscreen) {
@@ -775,6 +786,9 @@ static void start_move(struct view *v) {
     g->view = v;
     g->move = true;
     g->resize = false;
+    g->press_delivered = v->server->pointer_down > 0 &&
+                         v->server->pointer_focus != NULL;
+    g->swallow_release = false;
     g->cx = v->server->cursor->x;
     g->cy = v->server->cursor->y;
     g->sx = v->x;
@@ -785,7 +799,7 @@ static void start_move(struct view *v) {
 
 static void start_resize(struct view *v, uint32_t edges) {
     struct grab *g = &v->server->grab;
-    if (g->view != NULL) {
+    if (g->view != NULL || v->server->pointer_buttons == 0) {
         return;
     }
     if (v->fullscreen) {
@@ -798,6 +812,9 @@ static void start_resize(struct view *v, uint32_t edges) {
     g->move = false;
     g->resize = true;
     g->edges = edges;
+    g->press_delivered = v->server->pointer_down > 0 &&
+                         v->server->pointer_focus != NULL;
+    g->swallow_release = false;
     g->cx = v->server->cursor->x;
     g->cy = v->server->cursor->y;
     g->sx = v->x;
@@ -2328,6 +2345,15 @@ static void grab_motion(struct server *server) {
 }
 
 static void pointer_motion(struct server *server, uint32_t time_msec) {
+    if (server->grab.view != NULL && !server->grab_sticky &&
+        server->pointer_buttons == 0) {
+        /* Defensive: a grab whose button is no longer held would swallow all
+         * future pointer input. */
+        server->grab.view = NULL;
+        server->grab.move = false;
+        server->grab.resize = false;
+        server->grab.press_delivered = false;
+    }
     if (windowmenu_is_open(server->windowmenu)) {
         windowmenu_motion(server->windowmenu, server->cursor->x,
                           server->cursor->y);
@@ -2449,6 +2475,28 @@ static void cursor_button(struct wl_listener *listener, void *data) {
     struct wlr_pointer_button_event *event = data;
     struct grab *g = &server->grab;
 
+    uint32_t button_bit = 0;
+    if (event->button == BTN_LEFT) {
+        button_bit = 1;
+    } else if (event->button == BTN_RIGHT) {
+        button_bit = 2;
+    } else if (event->button == BTN_MIDDLE) {
+        button_bit = 4;
+    }
+    if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
+        server->pointer_buttons |= button_bit;
+    } else {
+        server->pointer_buttons &= ~button_bit;
+    }
+
+    if (g->swallow_release) {
+        if (event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
+            g->swallow_release = false;
+        }
+        wlr_seat_pointer_notify_frame(server->seat);
+        return;
+    }
+
     if (windowmenu_is_open(server->windowmenu)) {
         if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
             int action = windowmenu_hit(server->windowmenu,
@@ -2462,6 +2510,29 @@ static void cursor_button(struct wl_listener *listener, void *data) {
 
     if (g->view != NULL) {
         if (event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
+            /* The press may have gone to the client before it asked us to
+             * start the drag (GTK CSD headerbar). Deliver the matching
+             * release and end the implicit grab. */
+            if (g->press_delivered && server->pointer_down > 0 &&
+                server->pointer_focus != NULL) {
+                double sx = 0, sy = 0;
+                pointer_local(server, &sx, &sy);
+                wlr_seat_pointer_notify_motion(server->seat,
+                                               event->time_msec, sx, sy);
+                wlr_seat_pointer_notify_button(server->seat,
+                                               event->time_msec,
+                                               event->button, event->state);
+                server->pointer_down--;
+                if (server->pointer_down == 0) {
+                    double nx = 0, ny = 0;
+                    if (pointer_update_focus(server, &nx, &ny) != NULL) {
+                        wlr_seat_pointer_notify_motion(server->seat,
+                                                       event->time_msec,
+                                                       nx, ny);
+                    }
+                }
+            }
+            g->press_delivered = false;
             if (!server->grab_sticky) {
                 g->view = NULL;
                 g->move = false;
@@ -2474,6 +2545,8 @@ static void cursor_button(struct wl_listener *listener, void *data) {
             g->view = NULL;
             g->move = false;
             g->resize = false;
+            g->press_delivered = false;
+            g->swallow_release = true;
         }
         wlr_seat_pointer_notify_frame(server->seat);
         return;

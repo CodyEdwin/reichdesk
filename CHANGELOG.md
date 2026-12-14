@@ -1,5 +1,23 @@
 # Changelog — reichdesk
 
+## 0.30.4 — 2026-12-14
+
+- **Fixed the global pointer freeze.** Dragging a client-side-decorated window
+  (GTK headerbar, e.g. Settings; foot's CSD titlebar) makes the client send
+  `xdg_toplevel.request_move` after the button press was already delivered.
+  The compositor started a grab, then the release path cleared the grab without
+  delivering the release or decrementing `pointer_down`. The implicit grab
+  never ended: window/panel clicks did nothing while the keyboard still worked.
+- The grab now remembers whether the press reached the client, delivers the
+  matching release, decrements `pointer_down`, refreshes pointer focus, and
+  swallows the release of a menu-move commit.
+- Hardened with a physical-button mask (`pointer_buttons`) and a watchdog:
+  a client-requested move that arrives after the button was released is
+  ignored, and a non-sticky grab with no button held is dropped.
+- Verified: drag Settings' headerbar (direct and through the app), then click
+  tabs and the panel orb; pointer remains fully functional. X11/CSD drags still
+  move windows.
+
 ## 0.30.3 — 2026-12-14
 
 - New **ReichArch icon theme**: purple/green folder, home, terminal, file
