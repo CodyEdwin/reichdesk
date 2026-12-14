@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""reich-audio — stream the desktop's audio to the viewer.
+
+The Linux side plays to a PipeWire/PulseAudio null sink (`reich_sink`) because
+Android's audio HAL owns the real ALSA device. This helper captures that sink's
+monitor with `parec` and serves raw S16LE PCM on 127.0.0.1:5902; the Android app
+feeds it to an AudioTrack.
+
+Wire format (big-endian):
+    hello: magic 'RCHA' (0x52434841), version 1, rate, channels, format(1=S16)
+    then:  raw interleaved S16LE frames (no framing)
+"""
+import argparse
+import os
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+MAGIC = 0x52434841  # "RCHA"
+VERSION = 1
+FORMAT_S16 = 1
+DEFAULT_RATE = 48000
+DEFAULT_CHANNELS = 2
+DEFAULT_PORT = 5902
+DEFAULT_DEVICE = "reich_sink.monitor"
+CHUNK = 8192
+
+
+def log(msg):
+    print("reich-audio: %s" % msg, flush=True)
+
+
+class Server:
+    def __init__(self, port, device, rate, channels):
+        self.port = port
+        self.device = device
+        self.rate = rate
+        self.channels = channels
+        self.running = True
+        self.lock = threading.Lock()
+        self.conn = None
+
+    def stop(self, *_):
+        self.running = False
+        with self.lock:
+            conn = self.conn
+        if conn is not None:
+            try:
+                conn.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        raise SystemExit(0)
+
+    def serve(self, conn):
+        with self.lock:
+            if self.conn is not None:
+                try:
+                    self.conn.close()
+                except OSError:
+                    pass
+            self.conn = conn
+        proc = None
+        try:
+            conn.settimeout(None)
+            hello = struct.pack("!5I", MAGIC, VERSION, self.rate,
+                                self.channels, FORMAT_S16)
+            conn.sendall(hello)
+            cmd = [
+                "parec", "--device=" + self.device, "--format=s16le",
+                "--rate=%d" % self.rate, "--channels=%d" % self.channels,
+                "--raw", "--latency-msec=40",
+            ]
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, bufsize=0)
+            log("streaming %s @ %d Hz, %d ch" %
+                (self.device, self.rate, self.channels))
+            while self.running:
+                data = proc.stdout.read(CHUNK)
+                if not data:
+                    log("parec ended")
+                    break
+                conn.sendall(data)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            if proc is not None:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=1)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+            try:
+                conn.close()
+            except OSError:
+                pass
+            with self.lock:
+                if self.conn is conn:
+                    self.conn = None
+            log("client disconnected")
+
+    def run(self):
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("127.0.0.1", self.port))
+        srv.listen(2)
+        srv.settimeout(1.0)
+        log("listening on 127.0.0.1:%d (%s)" % (self.port, self.device))
+        while self.running:
+            try:
+                conn, addr = srv.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            log("client %s:%d" % addr)
+            t = threading.Thread(target=self.serve, args=(conn,), daemon=True)
+            t.start()
+        srv.close()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("-p", "--port", type=int, default=DEFAULT_PORT)
+    ap.add_argument("--device", default=DEFAULT_DEVICE)
+    ap.add_argument("--rate", type=int, default=DEFAULT_RATE)
+    ap.add_argument("--channels", type=int, default=DEFAULT_CHANNELS)
+    args = ap.parse_args()
+    if not os.environ.get("PULSE_SERVER"):
+        runtime = os.environ.get("XDG_RUNTIME_DIR")
+        if runtime:
+            os.environ["PULSE_SERVER"] = "unix:%s/pulse/native" % runtime
+    s = Server(args.port, args.device, args.rate, args.channels)
+    signal.signal(signal.SIGTERM, s.stop)
+    signal.signal(signal.SIGINT, s.stop)
+    s.run()
+
+
+if __name__ == "__main__":
+    main()

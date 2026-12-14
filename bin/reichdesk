@@ -25,6 +25,11 @@ DISPLAY_LOG=${REICHDESK_DISPLAY_LOG:-/tmp/reichdesk-display.log}
 DISPLAY_PORT=${REICHDESK_DISPLAY_PORT:-5901}
 COMP_LOG=${REICHDESK_COMP_LOG:-/tmp/reichdesk-$COMPOSITOR.log}
 DBUS_PID=$RUNTIME/reichdesk-dbus.pid
+AUDIO_PID=$RUNTIME/reichdesk-audio.pid
+PIPEWIRE_PID=$RUNTIME/reichdesk-pipewire.pid
+WIREPLUMBER_PID=$RUNTIME/reichdesk-wireplumber.pid
+PULSE_PID=$RUNTIME/reichdesk-pulse.pid
+AUDIO_LOG=/tmp/reichdesk-audio.log
 
 start_dbus() {
     # GTK/portals/notifications expect a session bus. Reuse an inherited one
@@ -72,6 +77,50 @@ sync_gtk_theme() {
         "'JetBrainsMono Nerd Font 12'" >/dev/null 2>&1 || true
 }
 
+start_audio() {
+    # Android's audio HAL owns the real ALSA PCM, so the desktop plays to a
+    # userspace PipeWire null sink. reich-audio captures its monitor and the
+    # app plays the PCM through AudioTrack.
+    command -v pipewire >/dev/null 2>&1 || return 0
+    command -v pactl >/dev/null 2>&1 || return 0
+    export PULSE_SERVER="unix:$RUNTIME/pulse/native"
+    if ! pactl info >/dev/null 2>&1; then
+        pipewire >/tmp/reichdesk-pipewire.log 2>&1 &
+        echo $! >"$PIPEWIRE_PID"
+        if command -v wireplumber >/dev/null 2>&1; then
+            wireplumber >/tmp/reichdesk-wireplumber.log 2>&1 &
+            echo $! >"$WIREPLUMBER_PID"
+        fi
+        if command -v pipewire-pulse >/dev/null 2>&1; then
+            pipewire-pulse >/tmp/reichdesk-pulse.log 2>&1 &
+            echo $! >"$PULSE_PID"
+        fi
+        i=0
+        while [ "$i" -lt 40 ]; do
+            pactl info >/dev/null 2>&1 && break
+            sleep 0.1
+            i=$((i + 1))
+        done
+    fi
+    if ! pactl info >/dev/null 2>&1; then
+        echo "reichdesk: audio server unavailable (desktop silent)" >&2
+        return 0
+    fi
+    if ! pactl list short sinks 2>/dev/null | grep -q "reich_sink"; then
+        pactl load-module module-null-sink sink_name=reich_sink \
+            sink_properties=device.description=ReichSink >/dev/null 2>&1 \
+            || true
+    fi
+    pactl set-default-sink reich_sink >/dev/null 2>&1 || true
+    pactl set-sink-volume reich_sink 100% >/dev/null 2>&1 || true
+    pactl set-sink-mute reich_sink 0 >/dev/null 2>&1 || true
+    export PULSE_SINK=reich_sink
+    command -v reich-audio >/dev/null 2>&1 || return 0
+    reich-audio >"$AUDIO_LOG" 2>&1 &
+    echo $! >"$AUDIO_PID"
+    echo "  audio: reich_sink monitor -> 127.0.0.1:5902"
+}
+
 stop() {
     if [ -f "$DISPLAY_PID" ]; then kill "$(cat "$DISPLAY_PID")" 2>/dev/null || true; fi
     if [ -f "$COMP_PID" ]; then kill "$(cat "$COMP_PID")" 2>/dev/null || true; fi
@@ -84,9 +133,16 @@ stop() {
     pkill -f /usr/local/bin/reich-bg 2>/dev/null || true
     pkill -f /usr/local/bin/reich-launch 2>/dev/null || true
     pkill -f /usr/local/bin/reich-shell 2>/dev/null || true
+    # Audio: helper, then the private PipeWire/Pulse stack.
+    if [ -f "$AUDIO_PID" ]; then kill "$(cat "$AUDIO_PID")" 2>/dev/null || true; fi
+    pkill -x reich-audio 2>/dev/null || true
+    if [ -f "$PULSE_PID" ]; then kill "$(cat "$PULSE_PID")" 2>/dev/null || true; fi
+    if [ -f "$WIREPLUMBER_PID" ]; then kill "$(cat "$WIREPLUMBER_PID")" 2>/dev/null || true; fi
+    if [ -f "$PIPEWIRE_PID" ]; then kill "$(cat "$PIPEWIRE_PID")" 2>/dev/null || true; fi
     # Stop the private session bus last so clients can shut down cleanly.
     if [ -f "$DBUS_PID" ]; then kill "$(cat "$DBUS_PID")" 2>/dev/null || true; fi
-    rm -f "$DISPLAY_PID" "$COMP_PID" "$DBUS_PID" "$RUNTIME/reichdesk-sway.pid" \
+    rm -f "$DISPLAY_PID" "$COMP_PID" "$DBUS_PID" "$AUDIO_PID" "$PULSE_PID" \
+        "$WIREPLUMBER_PID" "$PIPEWIRE_PID" "$RUNTIME/reichdesk-sway.pid" \
         "$RUNTIME/reichdesk-vnc.pid" \
         "$RUNTIME/reich-comp.display" "$RUNTIME/$SOCKET" "$RUNTIME/$SOCKET.lock" \
         "$RUNTIME/reichdesk.pid" 2>/dev/null || true
@@ -256,6 +312,7 @@ start() {
     export XDG_CURRENT_DESKTOP=XFCE
     start_dbus
     sync_gtk_theme
+    start_audio
 
     if [ "$COMPOSITOR" = "reich-comp" ]; then
         start_reich_comp || return 1

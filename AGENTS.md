@@ -48,6 +48,10 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.31.0 — desktop audio: PipeWire null sink `reich_sink` (Android owns ALSA),
+  reich-audio streams its monitor on :5902 (S16LE 48k stereo), app plays via
+  AudioTrack; PULSE_SERVER/PULSE_SINK exported, default sink set; session
+  start/stop owns the audio stack.
 - 0.30.9 — xdg-decoration server-side for Wayland (deferred until the surface
   is initialized); content subtree offset by the decor; opaque per-window
   background rect (fixes cell-rounded foot gaps + hit-testing); decor focus,

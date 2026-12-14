@@ -1,5 +1,21 @@
 # Changelog — reichdesk
 
+## 0.31.0 — 2026-12-14
+
+- **Desktop audio**. Android's audio HAL owns the real ALSA PCM, so the session
+  starts PipeWire + WirePlumber + pipewire-pulse and a userspace **null sink**
+  (`reich_sink`), makes it the default, and exports `PULSE_SERVER`/`PULSE_SINK`
+  to all desktop apps.
+- New `reich-audio` helper captures the sink monitor with `parec` and serves
+  raw S16LE 48 kHz stereo on `127.0.0.1:5902` (hello magic `RCHA`, version 1).
+  The Android app plays it through an AudioTrack; no ALSA hardware access is
+  needed on the Linux side.
+- PipeWire/PulseAudio are started and stopped with the session; the helper is
+  restarted per session and the sink volume is reset to 100%, unmuted.
+- Limits: playback only (no microphone capture yet), ~100 ms bridge latency,
+  and no desktop volume UI yet (Android's media volume controls the track).
+  If PipeWire is missing/unavailable the session still starts and is silent.
+
 ## 0.30.9 — 2026-12-14
 
 - **Server-side decorations for Wayland windows** (`zxdg_decoration_manager_v1`).
