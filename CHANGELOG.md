@@ -1,5 +1,16 @@
 # Changelog — reichdesk
 
+## 0.30.3 — 2026-12-14
+
+- New **ReichArch icon theme**: purple/green folder, home, terminal, file
+  manager, gear, refresh, exit, power, grid and search icons
+  (`assets/icons`), installed to `/usr/share/icons/ReichArch` with SVG +
+  48/256 px fallbacks and inherited from Adwaita/hicolor.
+- GTK3/GTK4 settings select the theme and dark mode; the Start menu Places,
+  desktop folder, Settings app and launcher now match the panel theme.
+- Verified by screenshot: desktop Projects icon and Start-menu Places icons are
+  purple/green; no functional regressions.
+
 ## 0.30.2 — 2026-12-14
 
 - Replaced the initial gateway/sun mark with the chosen **terminal** identity:

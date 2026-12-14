@@ -48,7 +48,8 @@ events back; there is no RFB/VNC encoding in the path.
   `#3ddc84` across the panel, taskbar, menus, notifications, X11 titlebars,
   launcher, Start menu and Settings; the wallpaper adds a purple glow,
   scanlines and a green horizon. The logo (a purple terminal with a green
-  `>_` prompt) lives in `assets/logo/`.
+  `>_` prompt) lives in `assets/logo/`; `assets/icons/` provides the matching
+  purple/green folder, Places, gear, terminal and search icons.
 - The ReichArch Android app has a native **Java viewer** (`DesktopActivity`,
   `NativeDesktopView`/`NativeDesktopClient`); frames are copied into one
   ARGB_8888 bitmap with the BGRA/RGBA swap done by a colour matrix at draw

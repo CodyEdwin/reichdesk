@@ -1,0 +1,23 @@
+[Icon Theme]
+Name=ReichArch
+Comment=Retro purple/black/green desktop icons
+Inherits=Adwaita,hicolor
+Directories=scalable/apps,48x48/apps,256x256/apps
+
+[scalable/apps]
+Size=64
+Scale=1
+Type=Scalable
+Context=Applications
+
+[48x48/apps]
+Size=48
+Scale=1
+Type=Fixed
+Context=Applications
+
+[256x256/apps]
+Size=256
+Scale=1
+Type=Fixed
+Context=Applications
