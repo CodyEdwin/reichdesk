@@ -1,5 +1,19 @@
 # Changelog — reichdesk
 
+## 0.31.2 — 2026-12-14
+
+- **Fix: mouse wheel did nothing in Firefox.** The bridge only sent the
+  continuous `wl_pointer.axis` delta, which terminals and touchpads accept but
+  Firefox ignores for a wheel. Protocol type 3 now carries a fourth field:
+  the number of discrete wheel notches (0 = continuous touch/touchpad).
+- `reich-display` sends `axis_discrete` (with the pixel delta) for wheel
+  events and plain `axis` for touch, so Firefox, GTK and foot all scroll.
+- `native_client.py` gained a `wheel X Y NOTCHES` command for testing.
+- `start_display` now exports `WAYLAND_DISPLAY`/`DISPLAY` itself, so restarting
+  just the display helper (without the compositor) works.
+- Verified: Firefox 162 scrolls the wheel; foot scrollback still scrolls; a
+  synthetic Android wheel event reaches the helper and the client.
+
 ## 0.31.1 — 2026-12-14
 
 - **Fix: apps launched from the Start menu/desktop could crash.** The panel and

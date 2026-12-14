@@ -62,15 +62,26 @@ void input_button(struct server *s, uint32_t button, bool pressed) {
 	pointer_frame(s);
 }
 
-void input_axis(struct server *s, uint32_t axis, int32_t pixels) {
+void input_axis(struct server *s, uint32_t axis, int32_t pixels,
+		int32_t discrete) {
 	if (s->pointer == NULL) {
 		return;
 	}
-	zwlr_virtual_pointer_v1_axis(
-		s->pointer, (uint32_t)now_ms(),
-		axis == 1 ? WL_POINTER_AXIS_HORIZONTAL_SCROLL
-			  : WL_POINTER_AXIS_VERTICAL_SCROLL,
-		wl_fixed_from_double((double)pixels));
+	uint32_t wl_axis = axis == 1 ? WL_POINTER_AXIS_HORIZONTAL_SCROLL
+				     : WL_POINTER_AXIS_VERTICAL_SCROLL;
+	uint32_t time = (uint32_t)now_ms();
+	if (discrete != 0) {
+		/* Mouse wheel: clients such as Firefox only scroll on discrete
+		 * steps; continuous deltas alone are ignored. */
+		zwlr_virtual_pointer_v1_axis_discrete(
+			s->pointer, time, wl_axis,
+			wl_fixed_from_double((double)pixels), discrete);
+	} else {
+		/* Touch/touchpad drag: continuous scrolling. */
+		zwlr_virtual_pointer_v1_axis(
+			s->pointer, time, wl_axis,
+			wl_fixed_from_double((double)pixels));
+	}
 	pointer_frame(s);
 }
 
@@ -180,7 +191,7 @@ void input_handle(struct server *s, const uint32_t msg[5]) {
 		input_button(s, msg[1], msg[2] != 0);
 		break;
 	case 3:
-		input_axis(s, msg[1], (int32_t)msg[2]);
+		input_axis(s, msg[1], (int32_t)msg[2], (int32_t)msg[3]);
 		if (s->overlay_cursor) {
 			s->force_capture = true;
 		}

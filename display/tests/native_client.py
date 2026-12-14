@@ -60,9 +60,9 @@ class Bridge:
             raise ValueError("frame size changed")
         return self._read(width * 4 * height)
 
-    def send(self, kind, a=0, b=0):
+    def send(self, kind, a=0, b=0, c=0):
         self.sock.sendall(struct.pack("!5I", kind, a & 0xFFFFFFFF,
-                                      b & 0xFFFFFFFF, 0, 0))
+                                      b & 0xFFFFFFFF, c & 0xFFFFFFFF, 0))
 
     def motion(self, x, y):
         self.send(1, x, y)
@@ -77,8 +77,8 @@ class Bridge:
         time.sleep(0.05)
         self.button(code, False)
 
-    def axis(self, horizontal, pixels):
-        self.send(3, 1 if horizontal else 0, pixels)
+    def axis(self, horizontal, pixels, discrete=0):
+        self.send(3, 1 if horizontal else 0, pixels, discrete)
 
     def modifiers(self, mask):
         self.send(6, mask)
@@ -143,6 +143,7 @@ USAGE = """usage:
   native_client.py mods MASK
   native_client.py output WIDTH HEIGHT
   native_client.py scroll X Y PIXELS
+  native_client.py wheel X Y NOTCHES
 """
 
 
@@ -173,6 +174,10 @@ def main(argv):
         elif cmd == "scroll" and len(argv) == 5:
             bridge.motion(int(argv[2]), int(argv[3]))
             bridge.axis(False, int(argv[4]))
+        elif cmd == "wheel" and len(argv) == 5:
+            bridge.motion(int(argv[2]), int(argv[3]))
+            n = int(argv[4])
+            bridge.axis(False, n * 48, n)
         else:
             sys.stderr.write(USAGE)
             return 2

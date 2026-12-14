@@ -13,7 +13,8 @@
  *   input    (20 bytes): type, a, b, c, d
  *     type 1 motion   a=x, b=y (pixels)
  *     type 2 button   a=Linux BTN_* code, b=1 pressed / 0 released
- *     type 3 axis     a=0 vertical / 1 horizontal, b=delta pixels
+ *     type 3 axis     a=0 vertical / 1 horizontal, b=delta pixels,
+ *                     c=discrete wheel notches (0 = continuous/touch)
  *     type 4 key      a=Linux evdev keycode, b=1 pressed / 0 released
  *     type 5 char     a=Unicode code point (US layout)
  *     type 6 mods     a=XKB modifier mask (Shift 1, Lock 2, Ctrl 4,
@@ -137,7 +138,8 @@ void input_create_devices(struct server *s);
 void input_handle(struct server *s, const uint32_t msg[5]);
 void input_motion(struct server *s, int32_t x, int32_t y);
 void input_button(struct server *s, uint32_t button, bool pressed);
-void input_axis(struct server *s, uint32_t axis, int32_t pixels);
+void input_axis(struct server *s, uint32_t axis, int32_t pixels,
+		int32_t discrete);
 void input_key(struct server *s, uint32_t keycode, bool pressed);
 void input_modifiers(struct server *s, uint32_t mask);
 void input_char(struct server *s, uint32_t cp);

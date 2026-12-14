@@ -48,6 +48,9 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.31.2 — wheel scroll fix: type 3 carries discrete notches; helper sends
+  axis_discrete for wheels (Firefox ignores continuous-only), axis for touch;
+  start_display exports the session env.
 - 0.31.1 — stop leaking the GTK4 layer-shell LD_PRELOAD to launched apps
   (Firefox/GTK3 crashed before mapping); launch_env() + host scripts drop it.
 - 0.31.0 — desktop audio: PipeWire null sink `reich_sink` (Android owns ALSA),

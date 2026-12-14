@@ -283,6 +283,11 @@ start_autostart() {
 }
 
 start_display() {
+    export WAYLAND_DISPLAY="$SOCKET"
+    if [ -f "$RUNTIME/reich-comp.display" ]; then
+        DISPLAY=$(cat "$RUNTIME/reich-comp.display")
+        export DISPLAY
+    fi
     if [ -f "$DISPLAY_PID" ] && kill -0 "$(cat "$DISPLAY_PID" 2>/dev/null)" 2>/dev/null; then
         return 0
     fi
