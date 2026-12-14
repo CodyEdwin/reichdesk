@@ -1,5 +1,21 @@
 # Changelog — reichdesk
 
+## 0.26.0 — 2026-12-14
+
+- **Drag to folder** on the desktop: dropping one or several selected icons on
+  a directory icon moves the files into it (os.rename with shutil.move
+  fallback), removes their grid entries and reloads; dropping on a file keeps
+  the existing swap behaviour. Verified single and multi moves into a
+  directory.
+- **Properties card**: per-icon menu gains Properties (single selection) with
+  name, type, symlink target, location, size (plus item count for folders),
+  modification time, permissions and owner:group. Close button/Escape; rebuilt
+  per open like the rename card and relies on the compositor restoring focus.
+- Verified: single/multi drag-to-folder, properties for the Projects symlink,
+  Escape dismissal.
+- Limits: folder drops skip existing names and errors silently; no permission
+  editing, image dimensions or multi-item properties summary.
+
 ## 0.25.0 — 2026-12-14
 
 - **Panel position**: `panel_position=top|bottom` in `ui.conf`, exposed as a

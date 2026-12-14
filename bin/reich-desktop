@@ -15,10 +15,14 @@ Limitations: one placement map for all outputs; multi-select uses the
 rubber band or Select All (the desktop layer takes no keyboard focus, so
 Ctrl+click modifiers are unavailable); rename rejects hidden (dot) names; a
 group move that would displace unselected icons falls back to moving only the
-dragged tile.
+dragged tile; drag-to-folder silently skips collisions/failures.
 """
+import grp
 import os
+import pwd
+import shutil
 import signal
+import stat as statmod
 import subprocess
 import sys
 import time
@@ -71,6 +75,18 @@ label { color: %(fg)s; font-family: %(font)s; font-size: %(size)dpx; }
     padding: 6px 10px;
 }
 .desktop-menu button:hover { background-color: rgba(23, 147, 209, 0.25); }
+.properties-card {
+    background-color: %(bg)s; border: 1px solid #223040;
+    border-radius: 8px; padding: 12px;
+}
+.properties-card label.key { color: #7b8794; font-size: %(small)dpx; }
+.properties-card label.value { color: %(fg)s; }
+.properties-card button {
+    background: #16222e; border: 1px solid #2b3a4a; border-radius: 4px;
+    color: %(fg)s; font-family: %(font)s; font-size: %(menu_size)dpx;
+    padding: 4px 10px;
+}
+.properties-card button:hover { background-color: rgba(23, 147, 209, 0.25); }
 .rename-card {
     background-color: %(bg)s; border: 1px solid #223040;
     border-radius: 8px; padding: 10px;
@@ -166,6 +182,130 @@ class CardMenu:
         if self.hover:
             self.hover = False
             self.hide()
+
+
+def human_size(value):
+    units = ("B", "KiB", "MiB", "GiB", "TiB")
+    amount = float(value)
+    index = 0
+    while amount >= 1024 and index < len(units) - 1:
+        amount /= 1024
+        index += 1
+    if index == 0:
+        return "%d B" % value
+    return "%.1f %s" % (amount, units[index])
+
+
+class PropertiesCard:
+    """Read-only file properties card, rebuilt per open (see RenameCard)."""
+
+    def __init__(self, desktop):
+        self.desktop = desktop
+        self.win = None
+
+    def open(self, name, path, x, y):
+        self.close()
+        try:
+            stat = os.lstat(path)
+        except OSError:
+            return
+        if os.path.islink(path):
+            kind = "Symbolic link"
+        elif os.path.isdir(path):
+            kind = "Folder"
+        else:
+            kind = "File"
+        try:
+            owner = pwd.getpwuid(stat.st_uid).pw_name
+        except KeyError:
+            owner = str(stat.st_uid)
+        try:
+            group = grp.getgrgid(stat.st_gid).gr_name
+        except KeyError:
+            group = str(stat.st_gid)
+        size = human_size(stat.st_size)
+        if kind == "Folder":
+            try:
+                size = "%s (%d items)" % (size, len(os.listdir(path)))
+            except OSError:
+                pass
+        modified = time.strftime("%Y-%m-%d %H:%M",
+                                 time.localtime(stat.st_mtime))
+        rows = [
+            ("Type", kind),
+            ("Location", os.path.dirname(path)),
+            ("Size", size),
+            ("Modified", modified),
+            ("Permissions", statmod.filemode(stat.st_mode)),
+            ("Owner", "%s:%s" % (owner, group)),
+        ]
+        if kind == "Symbolic link":
+            try:
+                rows.insert(1, ("Target", os.readlink(path)))
+            except OSError:
+                pass
+
+        win = Gtk.Window(application=self.desktop.get_application())
+        win.set_decorated(False)
+        LayerShell.init_for_window(win)
+        LayerShell.set_namespace(win, "reich-desktop-properties")
+        LayerShell.set_layer(win, LayerShell.Layer.OVERLAY)
+        LayerShell.set_anchor(win, LayerShell.Edge.TOP, True)
+        LayerShell.set_anchor(win, LayerShell.Edge.LEFT, True)
+        LayerShell.set_exclusive_zone(win, 0)
+        LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.EXCLUSIVE)
+        win.set_default_size(360, -1)
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        card.add_css_class("properties-card")
+        title = Gtk.Label(label=name)
+        title.set_xalign(0)
+        title.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        card.append(title)
+        grid = Gtk.Grid()
+        grid.set_column_spacing(12)
+        grid.set_row_spacing(4)
+        for row, (key, value) in enumerate(rows):
+            key_label = Gtk.Label(label=key)
+            key_label.add_css_class("key")
+            key_label.set_xalign(0)
+            value_label = Gtk.Label(label=value)
+            value_label.add_css_class("value")
+            value_label.set_xalign(0)
+            value_label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+            value_label.set_max_width_chars(40)
+            grid.attach(key_label, 0, row, 1, 1)
+            grid.attach(value_label, 1, row, 1, 1)
+        card.append(grid)
+        buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        buttons.set_halign(Gtk.Align.END)
+        close = Gtk.Button(label="Close")
+        close.connect("clicked", lambda *_: self.close())
+        buttons.append(close)
+        card.append(buttons)
+        win.set_child(card)
+
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self.on_key)
+        win.add_controller(keys)
+        width, height = self.desktop.output_size()
+        left = max(0, min(int(x) - 40, width - 364))
+        top = max(0, min(int(y) + 44, height - 300))
+        LayerShell.set_margin(win, LayerShell.Edge.LEFT, left)
+        LayerShell.set_margin(win, LayerShell.Edge.TOP, top)
+        self.win = win
+        win.present()
+
+    def on_key(self, _controller, keyval, _code, _state):
+        if keyval == Gdk.KEY_Escape:
+            self.close()
+            return True
+        return False
+
+    def close(self):
+        if self.win is not None:
+            self.win.destroy()
+            self.win = None
 
 
 class RenameCard:
@@ -381,6 +521,7 @@ class Desktop(Gtk.Window):
 
         self.menu = CardMenu(self)
         self.rename = RenameCard(self)
+        self.properties = PropertiesCard(self)
         self.watch = None
         self.watch_source = 0
 
@@ -720,6 +861,14 @@ class Desktop(Gtk.Window):
                 columns, rows)
             start = self.positions.cells.get(name)
             group = self.drag_group if len(self.drag_group) > 1 else []
+            names = list(group) if group else [name]
+            occupant = self.positions.used.get((col, row))
+            if occupant is not None and occupant not in names:
+                folder = os.path.join(self.desktop_dir(), occupant)
+                if os.path.isdir(folder):
+                    self.move_into(folder, names)
+                    self.suppress_click_until = time.monotonic() + 0.3
+                    return
             if group and start is not None:
                 moved_group = self.positions.move_group(
                     group, col - start[0], row - start[1], columns, rows)
@@ -734,6 +883,26 @@ class Desktop(Gtk.Window):
         if self.reload_pending:
             self.reload_pending = False
             GLib.idle_add(self.reload_deferred)
+
+    def move_into(self, folder, names):
+        """Move files/folders into a directory icon (drag to folder)."""
+        directory = self.desktop_dir()
+        for item in names:
+            source = os.path.join(directory, item)
+            target = os.path.join(folder, item)
+            if os.path.lexists(target):
+                continue
+            try:
+                os.rename(source, target)
+            except OSError:
+                try:
+                    shutil.move(source, target)
+                except OSError:
+                    continue
+            self.positions.forget(item)
+            self.selection.discard(item)
+        self.positions.save()
+        self.reload()
 
     def reload_deferred(self):
         self.reload()
@@ -762,6 +931,7 @@ class Desktop(Gtk.Window):
         if len(names) == 1:
             rows.append(("Open", lambda: self.open_path(path)))
             rows.append(("Rename…", lambda: self.open_rename(name, path)))
+            rows.append(("Properties", lambda: self.open_properties(name, path)))
         label = ("Move to Trash" if len(names) == 1
                  else "Move %d Items to Trash" % len(names))
         rows.append((label, lambda: self.trash_names(names)))
@@ -771,6 +941,10 @@ class Desktop(Gtk.Window):
     def open_rename(self, name, path):
         px, py = self.placements.get(name, (0, 0))
         self.rename.open(name, path, px, py)
+
+    def open_properties(self, name, path):
+        px, py = self.placements.get(name, (0, 0))
+        self.properties.open(name, path, px, py)
 
     def arrange_by_name(self):
         self.clear_selection()
