@@ -657,7 +657,7 @@ class Desktop(Gtk.Window):
             display = name
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         image = Gtk.Image.new_from_gicon(icon)
-        image.set_pixel_size(44)
+        image.set_pixel_size(int(self.ui.get("icon_size", 44)))
         label = Gtk.Label(label=display)
         label.set_ellipsize(Pango.EllipsizeMode.END)
         label.set_max_width_chars(12)

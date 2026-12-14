@@ -210,6 +210,11 @@ class Settings(Gtk.ApplicationWindow):
         field(grid, row, "Panel height", self.panel_height)
         row += 1
 
+        self.icon_size = Gtk.SpinButton.new_with_range(32, 52, 2)
+        self.icon_size.set_value(self.ui["icon_size"])
+        field(grid, row, "Icon size", self.icon_size)
+        row += 1
+
         self.panel_position = Gtk.DropDown.new_from_strings(["Top", "Bottom"])
         self.panel_position.set_selected(
             0 if self.ui["panel_position"] == "top" else 1)
@@ -385,6 +390,7 @@ class Settings(Gtk.ApplicationWindow):
             "font_family": self.font_family.get_text(),
             "font_size": self.font_size.get_value_as_int(),
             "panel_height": self.panel_height.get_value_as_int(),
+            "icon_size": self.icon_size.get_value_as_int(),
             "panel_position": ("top" if self.panel_position.get_selected() == 0
                                else "bottom"),
             "panel_bg": self.panel_bg.get_text(),

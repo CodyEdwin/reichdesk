@@ -12,6 +12,7 @@ DEFAULTS = {
     "font_size": 12,
     "panel_height": 30,
     "panel_position": "top",
+    "icon_size": 44,
     "panel_bg": "#101720",
     "panel_fg": "#d7dde5",
     "panel_accent": "#1793d1",
@@ -68,6 +69,13 @@ def load():
                             cfg[key] = height
                     except ValueError:
                         pass
+                elif key == "icon_size":
+                    try:
+                        size = int(float(value))
+                        if 28 <= size <= 56:
+                            cfg[key] = size
+                    except ValueError:
+                        pass
                 elif key == "panel_position":
                     if value in ("top", "bottom"):
                         cfg[key] = value
@@ -88,6 +96,7 @@ def save(cfg):
         "font_size=%d" % int(cfg.get("font_size", 12)),
         "panel_height=%d" % int(cfg.get("panel_height", 30)),
         "panel_position=%s" % cfg.get("panel_position", "top"),
+        "icon_size=%d" % int(cfg.get("icon_size", 44)),
         "panel_bg=%s" % _clean_color(cfg.get("panel_bg"), DEFAULTS["panel_bg"]),
         "panel_fg=%s" % _clean_color(cfg.get("panel_fg"), DEFAULTS["panel_fg"]),
         "panel_accent=%s" % _clean_color(cfg.get("panel_accent"),

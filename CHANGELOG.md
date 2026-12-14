@@ -1,5 +1,13 @@
 # Changelog — reichdesk
 
+## 0.28.1 — 2026-12-14
+
+- **Configurable desktop icon size**: `icon_size` in `ui.conf` (28–56, default
+  44), exposed as a 32–52 spin row in Settings. The desktop re-renders icons on
+  SIGHUP, so the change applies live without moving grid cells.
+- Verified live at 56 px and 32 px.
+- Limits: grid cell size stays fixed (large icons simply have less padding).
+
 ## 0.28.0 — 2026-12-14
 
 - **Milestone: real xdg-popup support.** Popups previously crashed the
