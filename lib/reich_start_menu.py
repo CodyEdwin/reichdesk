@@ -374,7 +374,8 @@ class StartMenu:
 
     def _run(self, argv):
         try:
-            subprocess.Popen(argv, start_new_session=True)
+            subprocess.Popen(argv, start_new_session=True,
+                             env=reich_apps.launch_env())
         except OSError:
             return
         self.hide()

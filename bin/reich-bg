@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """reich-bg — ReichArch background (GTK4 + wlr-layer-shell, Layer.BACKGROUND)."""
 import os
+# LD_PRELOAD is for this process (GTK4 layer-shell) only; never let
+# launched apps inherit it (GTK3 clients such as Firefox crash).
+os.environ.pop("LD_PRELOAD", None)
 import signal
 import sys
 

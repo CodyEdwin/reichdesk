@@ -48,6 +48,8 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.31.1 — stop leaking the GTK4 layer-shell LD_PRELOAD to launched apps
+  (Firefox/GTK3 crashed before mapping); launch_env() + host scripts drop it.
 - 0.31.0 — desktop audio: PipeWire null sink `reich_sink` (Android owns ALSA),
   reich-audio streams its monitor on :5902 (S16LE 48k stereo), app plays via
   AudioTrack; PULSE_SERVER/PULSE_SINK exported, default sink set; session

@@ -1,5 +1,20 @@
 # Changelog — reichdesk
 
+## 0.31.1 — 2026-12-14
+
+- **Fix: apps launched from the Start menu/desktop could crash.** The panel and
+  desktop are started with `LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so`
+  (in-process layer-shell support) and passed that preload on to their
+  children. GTK3 clients such as **Firefox** aborted with
+  `gdk_display_manager_get() was called before gtk_init()` and never mapped a
+  window.
+- `reich_apps.launch()` (Start menu, `reich-launch`) and the start menu's own
+  spawns now use a sanitized environment without `LD_PRELOAD`; the panel,
+  desktop-icons and background scripts also drop it from their environment
+  after startup so no child inherits it.
+- Verified: Firefox 162 starts from the Start menu and paints the welcome page;
+  the terminal and X11 apps are unaffected.
+
 ## 0.31.0 — 2026-12-14
 
 - **Desktop audio**. Android's audio HAL owns the real ALSA PCM, so the session

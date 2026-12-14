@@ -7,6 +7,9 @@ Run by sway on the desktop session.
 import glob
 import json
 import os
+# LD_PRELOAD is for this process (GTK4 layer-shell) only; never let
+# launched apps inherit it (GTK3 clients such as Firefox crash).
+os.environ.pop("LD_PRELOAD", None)
 import signal
 import socket
 import subprocess

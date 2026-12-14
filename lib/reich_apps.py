@@ -85,6 +85,18 @@ def clean_exec(cmd):
         return []
 
 
+def launch_env():
+    """Environment for launched apps.
+
+    The panel/desktop are started with LD_PRELOAD=libgtk4-layer-shell.so (needed
+    in-process for layer-shell). Leaking that preload into GTK3 clients (Firefox)
+    crashes them with "gdk_display_manager_get() was called before gtk_init()".
+    """
+    env = os.environ.copy()
+    env.pop("LD_PRELOAD", None)
+    return env
+
+
 def launch(entry):
     """Launch a scanned entry; returns False when the command is invalid."""
     argv = clean_exec(entry.get("exec", ""))
@@ -93,7 +105,7 @@ def launch(entry):
     if entry.get("terminal"):
         argv = ["foot", "-e"] + argv
     try:
-        subprocess.Popen(argv, start_new_session=True)
+        subprocess.Popen(argv, start_new_session=True, env=launch_env())
         return True
     except OSError:
         return False
