@@ -2119,6 +2119,99 @@ static void snap_move(struct server *s, struct grab *g, int *x, int *y) {
     *y = best_y;
 }
 
+static void snap_resize(struct server *s, struct grab *g, int *x, int *y,
+                        int *w, int *h) {
+    struct wlr_box wa = workarea(s);
+    int best;
+    int delta;
+    if ((g->edges & WLR_EDGE_RIGHT) != 0) {
+        int right = *x + *w;
+        best = right;
+        delta = SNAP_DISTANCE + 1;
+        snap_consider(right, wa.x + wa.width, &best, &delta);
+        struct view *other;
+        wl_list_for_each(other, &s->views, link) {
+            if (other == g->view || !other->mapped || other->surface == NULL ||
+                other->minimized || other->hidden_by_desktop ||
+                other->workspace != s->workspace) {
+                continue;
+            }
+            snap_consider(right, other->x, &best, &delta);
+            snap_consider(right, other->x + other->w, &best, &delta);
+        }
+        if (best != right) {
+            *w = best - *x;
+        }
+    }
+    if ((g->edges & WLR_EDGE_BOTTOM) != 0) {
+        int bottom = *y + *h;
+        best = bottom;
+        delta = SNAP_DISTANCE + 1;
+        snap_consider(bottom, wa.y + wa.height, &best, &delta);
+        struct view *other;
+        wl_list_for_each(other, &s->views, link) {
+            if (other == g->view || !other->mapped || other->surface == NULL ||
+                other->minimized || other->hidden_by_desktop ||
+                other->workspace != s->workspace) {
+                continue;
+            }
+            snap_consider(bottom, other->y, &best, &delta);
+            snap_consider(bottom, other->y + other->h, &best, &delta);
+        }
+        if (best != bottom) {
+            *h = best - *y;
+        }
+    }
+    if ((g->edges & WLR_EDGE_LEFT) != 0) {
+        int left = *x;
+        int right = *x + *w;
+        best = left;
+        delta = SNAP_DISTANCE + 1;
+        snap_consider(left, wa.x, &best, &delta);
+        struct view *other;
+        wl_list_for_each(other, &s->views, link) {
+            if (other == g->view || !other->mapped || other->surface == NULL ||
+                other->minimized || other->hidden_by_desktop ||
+                other->workspace != s->workspace) {
+                continue;
+            }
+            snap_consider(left, other->x, &best, &delta);
+            snap_consider(left, other->x + other->w, &best, &delta);
+        }
+        if (best != left) {
+            *x = best;
+            *w = right - best;
+        }
+    }
+    if ((g->edges & WLR_EDGE_TOP) != 0) {
+        int top = *y;
+        int bottom = *y + *h;
+        best = top;
+        delta = SNAP_DISTANCE + 1;
+        snap_consider(top, wa.y, &best, &delta);
+        struct view *other;
+        wl_list_for_each(other, &s->views, link) {
+            if (other == g->view || !other->mapped || other->surface == NULL ||
+                other->minimized || other->hidden_by_desktop ||
+                other->workspace != s->workspace) {
+                continue;
+            }
+            snap_consider(top, other->y, &best, &delta);
+            snap_consider(top, other->y + other->h, &best, &delta);
+        }
+        if (best != top) {
+            *y = best;
+            *h = bottom - best;
+        }
+    }
+    if (*w < 160) {
+        *w = 160;
+    }
+    if (*h < 100) {
+        *h = 100;
+    }
+}
+
 static void grab_motion(struct server *server) {
     struct grab *g = &server->grab;
     if (g->view == NULL) {
@@ -2205,6 +2298,7 @@ static void grab_motion(struct server *server) {
     if (y + h > wa.y + wa.height) {
         y = wa.y + wa.height - h;
     }
+    snap_resize(server, g, &x, &y, &w, &h);
     view_set_geometry(g->view, x, y, w, h);
 }
 

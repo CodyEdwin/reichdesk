@@ -1,5 +1,15 @@
 # Changelog — reichdesk
 
+## 0.28.8 — 2026-12-14
+
+- **Resize-edge snapping**: the grabbed left/right/top/bottom edge snaps to the
+  workarea and visible windows within 10 px, closest candidate per axis,
+  preserving the opposite edge; the 160x100 minimum is re-applied afterwards.
+- Verified through IPC geometry: resize to the workarea (1280x770), right edge
+  to a foot window's right (1090), bottom to that window's bottom (695).
+- Limits: only grabbed edges snap; a closer workarea edge can win over a nearby
+  window edge.
+
 ## 0.28.7 — 2026-12-14
 
 - **Window edge snapping** while moving: the frame snaps to the workarea and
