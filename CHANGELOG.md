@@ -1,5 +1,18 @@
 # Changelog — reichdesk
 
+## 0.28.10 — 2026-12-14
+
+- Desktop **Home/End** focus the first/last icon in visual grid order;
+  Shift+Home/End extends the rectangular selection from the anchor.
+- Desktop **type-ahead**: printable characters focus the first case-folded name
+  with that prefix; the buffer resets after 900 ms and on pointer press.
+- Fixed the missing `.icon.focus` CSS rule; the class was applied but unstyled,
+  so keyboard focus had become invisible.
+- Verified via RFB/screenshots: Home→Projects, End→charlie, `b`→bravo,
+  `c`→charlie.
+- Limits: prefix matching only (no repeated-letter cycling); Home/End use grid
+  order while type-ahead uses name order.
+
 ## 0.28.9 — 2026-12-14
 
 - **Edge-drag resizing** for server-decorated X11 windows: a plain left press

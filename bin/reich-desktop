@@ -61,6 +61,7 @@ label { color: %(fg)s; font-family: %(font)s; font-size: %(size)dpx; }
 }
 .icon:hover { background-color: rgba(23, 147, 209, 0.22); }
 .icon.selected { background-color: rgba(23, 147, 209, 0.38); }
+.icon.focus { border: 1px dashed %(accent)s; }
 .icon.dragging {
     background-color: rgba(23, 147, 209, 0.30);
     border: 1px dashed %(accent)s;
@@ -509,6 +510,8 @@ class Desktop(Gtk.Window):
         self.selection = set()
         self.focus = None
         self.sel_anchor = None
+        self.type_buffer = ""
+        self.type_timer = 0
         self.band = None
         self.band_active = False
         self.press_origin = None
@@ -838,10 +841,55 @@ class Desktop(Gtk.Window):
         if best is not None:
             self.set_focus(best)
 
+    def focus_edge(self, last):
+        if not self.buttons:
+            return
+        cells = self.positions.cells
+        names = [name for name in self.buttons if name in cells]
+        if not names:
+            return
+        names.sort(key=lambda name: (cells[name][0], cells[name][1]),
+                   reverse=last)
+        self.set_focus(names[0])
+        self.sel_anchor = self.focus
+
+    def reset_type_buffer(self):
+        if self.type_timer:
+            GLib.source_remove(self.type_timer)
+            self.type_timer = 0
+        self.type_buffer = ""
+
+    def clear_type_buffer(self):
+        self.type_timer = 0
+        self.type_buffer = ""
+        return False
+
+    def type_ahead(self, char):
+        self.type_buffer = (self.type_buffer + char.casefold())[-16:]
+        if self.type_timer:
+            GLib.source_remove(self.type_timer)
+        self.type_timer = GLib.timeout_add(900, self.clear_type_buffer)
+        for name in sorted(self.buttons, key=str.casefold):
+            if name.casefold().startswith(self.type_buffer):
+                self.set_focus(name)
+                self.sel_anchor = name
+                return
+
     def on_key(self, _controller, keyval, _code, state):
         if keyval == Gdk.KEY_Escape:
             self.menu.hide()
             self.clear_selection()
+            return True
+        if keyval in (Gdk.KEY_Home, Gdk.KEY_End):
+            if state & Gdk.ModifierType.SHIFT_MASK:
+                anchor = (self.sel_anchor if self.sel_anchor in self.buttons
+                          else self.focus)
+                self.focus_edge(keyval == Gdk.KEY_End)
+                if anchor is not None and self.focus is not None:
+                    self.select_range(anchor, self.focus)
+            else:
+                self.focus_edge(keyval == Gdk.KEY_End)
+            self.reset_type_buffer()
             return True
         if keyval in (Gdk.KEY_Left, Gdk.KEY_Right,
                       Gdk.KEY_Up, Gdk.KEY_Down):
@@ -884,9 +932,19 @@ class Desktop(Gtk.Window):
                 and state & Gdk.ModifierType.CONTROL_MASK):
             self.select_all()
             return True
+        if not (state & (Gdk.ModifierType.CONTROL_MASK
+                         | Gdk.ModifierType.ALT_MASK
+                         | Gdk.ModifierType.SUPER_MASK)):
+            code = Gdk.keyval_to_unicode(keyval)
+            if 0x20 < code < 0x110000:
+                char = chr(code)
+                if char.isprintable() and not char.isspace():
+                    self.type_ahead(char)
+                    return True
         return False
 
     def on_pointer_press(self, _gesture, _n, x, y):
+        self.reset_type_buffer()
         self.menu.hide()
         self.press_origin = (int(x), int(y))
         self.press_on_icon = self.icon_at(x, y) is not None
