@@ -506,6 +506,7 @@ class Desktop(Gtk.Window):
         self.buttons = {}
         self.placements = {}
         self.selection = set()
+        self.focus = None
         self.band = None
         self.band_active = False
         self.press_origin = None
@@ -611,11 +612,13 @@ class Desktop(Gtk.Window):
         self.buttons.clear()
         self.placements.clear()
         self.selection.clear()
+        self.focus = None
 
     def reload(self):
         if self.dragging is not None:
             self.reload_pending = True
             return
+        previous_focus = self.focus
         self.clear()
         directory = self.desktop_dir()
         try:
@@ -636,7 +639,10 @@ class Desktop(Gtk.Window):
             self.buttons[name] = button
             self.placements[name] = (x, y)
         self.selection.intersection_update(self.buttons)
+        if previous_focus in self.buttons:
+            self.focus = previous_focus
         self.apply_selection()
+        self.apply_focus()
         self.positions.save()
 
     def icon_button(self, name, path):
@@ -694,14 +700,35 @@ class Desktop(Gtk.Window):
             else:
                 tile.remove_css_class("selected")
 
-    def clear_selection(self):
+    def clear_selection(self, keep_focus=False):
         if self.selection:
             self.selection.clear()
             self.apply_selection()
+        if not keep_focus:
+            self.clear_focus()
+
+    def apply_focus(self):
+        for name, tile in self.buttons.items():
+            if name == self.focus:
+                tile.add_css_class("focus")
+            else:
+                tile.remove_css_class("focus")
+
+    def set_focus(self, name):
+        if name not in self.buttons:
+            name = None
+        if name == self.focus:
+            return
+        self.focus = name
+        self.apply_focus()
+
+    def clear_focus(self):
+        self.set_focus(None)
 
     def select(self, name, additive=False):
         if name is None:
             self.clear_selection()
+            self.clear_focus()
             return
         if additive:
             if name in self.selection:
@@ -710,13 +737,18 @@ class Desktop(Gtk.Window):
                 self.selection.add(name)
         else:
             if self.selection == {name}:
+                self.set_focus(name)
                 return
             self.selection = {name}
+        self.set_focus(name)
         self.apply_selection()
 
     def select_all(self):
         self.selection = set(self.buttons)
+        if self.focus not in self.buttons:
+            self.focus = sorted(self.buttons)[0] if self.buttons else None
         self.apply_selection()
+        self.apply_focus()
 
     def icon_at(self, x, y):
         for name, (px, py) in self.placements.items():
@@ -760,16 +792,60 @@ class Desktop(Gtk.Window):
             self.area.move(tile, x, y)
             self.placements[name] = (x, y)
 
+    def move_focus(self, dx, dy):
+        if not self.buttons:
+            return
+        if self.focus not in self.positions.cells:
+            self.set_focus(sorted(self.buttons, key=str.casefold)[0])
+            return
+        col, row = self.positions.cells[self.focus]
+        best = None
+        best_score = None
+        for name, (other_col, other_row) in self.positions.cells.items():
+            if name == self.focus:
+                continue
+            dc = other_col - col
+            dr = other_row - row
+            if dx and dc * dx <= 0:
+                continue
+            if dy and dr * dy <= 0:
+                continue
+            primary = abs(dc) if dx else abs(dr)
+            cross = abs(dr) if dx else abs(dc)
+            score = (primary, cross)
+            if best_score is None or score < best_score:
+                best_score = score
+                best = name
+        if best is not None:
+            self.set_focus(best)
+
     def on_key(self, _controller, keyval, _code, state):
         if keyval == Gdk.KEY_Escape:
             self.menu.hide()
             self.clear_selection()
             return True
+        if keyval in (Gdk.KEY_Left, Gdk.KEY_Right,
+                      Gdk.KEY_Up, Gdk.KEY_Down):
+            dx = -1 if keyval == Gdk.KEY_Left else (
+                1 if keyval == Gdk.KEY_Right else 0)
+            dy = -1 if keyval == Gdk.KEY_Up else (
+                1 if keyval == Gdk.KEY_Down else 0)
+            self.move_focus(dx, dy)
+            return True
+        if keyval == Gdk.KEY_space and self.focus is not None:
+            self.select(self.focus, additive=True)
+            return True
+        if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            name = self.focus
+            if name is not None:
+                self.open_path(os.path.join(self.desktop_dir(), name))
+            return True
         if keyval in (Gdk.KEY_Delete, Gdk.KEY_KP_Delete) and self.selection:
             self.trash_names(sorted(self.selection))
             return True
-        if keyval == Gdk.KEY_F2 and len(self.selection) == 1:
-            name = next(iter(self.selection))
+        name = self.focus if self.focus is not None else (
+            next(iter(self.selection)) if len(self.selection) == 1 else None)
+        if keyval == Gdk.KEY_F2 and name is not None:
             self.open_rename(name, os.path.join(self.desktop_dir(), name))
             return True
         if (keyval == Gdk.KEY_a
@@ -812,8 +888,14 @@ class Desktop(Gtk.Window):
             self.band = None
             self.band_active = False
             self.update_band_widget()
+            if self.selection:
+                self.set_focus(sorted(self.selection)[0])
+            else:
+                self.clear_focus()
         elif self.press_origin is not None and not self.press_on_icon:
-            self.clear_selection()
+            self.selection.clear()
+            self.apply_selection()
+            self.clear_focus()
         self.press_origin = None
         self.press_on_icon = False
 

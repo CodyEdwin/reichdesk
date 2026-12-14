@@ -1,5 +1,18 @@
 # Changelog — reichdesk
 
+## 0.27.2 — 2026-12-14
+
+- **Desktop keyboard navigation**: arrow keys move a visible focus ring to the
+  nearest icon in that direction (case-folded start order), Space toggles the
+  focused icon's selection, Enter opens it, F2 prefers the focused icon and
+  Escape clears focus/selection. Focus follows clicks, band selection and
+  Ctrl+A, and survives directory reloads; a light background + solid border
+  marks focus, with the accent border when also selected.
+- Verified: Down/Down focus, Space toggling two icons, visible ring, F2
+  targeting and focus restoration to the terminal.
+- Limits: no Shift+arrow range selection or edge wrapping; clicking a window
+  moves keyboard focus away from the desktop by design.
+
 ## 0.27.1 — 2026-12-14
 
 - **Window menu Move/Resize**: the menu now exposes Move and Resize again,
