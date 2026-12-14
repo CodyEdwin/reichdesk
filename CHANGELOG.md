@@ -1,5 +1,24 @@
 # Changelog — reichdesk
 
+## 0.25.0 — 2026-12-14
+
+- **Panel position**: `panel_position=top|bottom` in `ui.conf`, exposed as a
+  Settings dropdown. The panel anchors to the top or bottom edge, the
+  compositor workarea follows, desktop icon rows reserve the panel on the
+  correct side, and the clock calendar/session/task menus open above a bottom
+  panel. Changing the position live re-execs the panel (layer-shell anchors
+  cannot change on a mapped surface) while the desktop/compositor reload from
+  the same config; verified bottom ↔ top without a full session restart.
+- Fixed a latent **override-redirect X11 decor artifact**: an unmanaged surface
+  had a titlebar buffer created and only hidden on map, leaving a stray
+  "Window" bar at the output origin when the top panel no longer covered it.
+- Calendar and session cards now hide each other, hide on leave, and expire
+  after 25 s instead of lingering indefinitely.
+- Verified: panel bottom/top layout, workarea maximize, calendar above a bottom
+  panel, live switch both ways, no stray decor.
+- Limits: a live switch re-registers the tray/notification watcher (apps may
+  reconnect); maximized windows keep their geometry until the next maximize.
+
 ## 0.24.0 — 2026-12-14
 
 - **Rubber-band multi-selection** on the desktop: drag on empty desktop to

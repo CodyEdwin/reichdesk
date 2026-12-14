@@ -206,7 +206,6 @@ class TaskMenu:
         LayerShell.init_for_window(win)
         LayerShell.set_namespace(win, "reich-task-menu")
         LayerShell.set_layer(win, LayerShell.Layer.OVERLAY)
-        LayerShell.set_anchor(win, LayerShell.Edge.TOP, True)
         LayerShell.set_anchor(win, LayerShell.Edge.LEFT, True)
         LayerShell.set_exclusive_zone(win, 0)
         LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.NONE)
@@ -223,6 +222,8 @@ class TaskMenu:
 
     def show(self, view_id, button, x, y):
         self.ensure()
+        self.shell.hide_calendar()
+        self.shell.hide_session_menu()
         child = self.box.get_first_child()
         while child is not None:
             nxt = child.get_next_sibling()
@@ -249,8 +250,18 @@ class TaskMenu:
             left = int(rect.origin.x) + x
         left = max(0, min(left, self.shell.width - 194))
         LayerShell.set_margin(self.win, LayerShell.Edge.LEFT, left)
-        LayerShell.set_margin(self.win, LayerShell.Edge.TOP,
-                              int(self.shell.ui["panel_height"]) + 2)
+        if self.shell.panel_bottom:
+            LayerShell.set_anchor(self.win, LayerShell.Edge.TOP, False)
+            LayerShell.set_anchor(self.win, LayerShell.Edge.BOTTOM, True)
+            LayerShell.set_margin(self.win, LayerShell.Edge.BOTTOM,
+                                  int(self.shell.ui["panel_height"]) + 2)
+            LayerShell.set_margin(self.win, LayerShell.Edge.TOP, 0)
+        else:
+            LayerShell.set_anchor(self.win, LayerShell.Edge.BOTTOM, False)
+            LayerShell.set_anchor(self.win, LayerShell.Edge.TOP, True)
+            LayerShell.set_margin(self.win, LayerShell.Edge.TOP,
+                                  int(self.shell.ui["panel_height"]) + 2)
+            LayerShell.set_margin(self.win, LayerShell.Edge.BOTTOM, 0)
         self.hover = False
         self.win.present()
 
@@ -367,6 +378,7 @@ class Shell(Gtk.Window):
             if mon is not None:
                 width = mon.get_geometry().width
         self.ui = reich_ui.load()
+        self.panel_bottom = self.ui["panel_position"] == "bottom"
         self.width = width
         height = self.ui["panel_height"]
         self.set_default_size(width, height)
@@ -374,8 +386,12 @@ class Shell(Gtk.Window):
         LayerShell.init_for_window(self)
         LayerShell.set_namespace(self, "reich-shell")
         LayerShell.set_layer(self, LayerShell.Layer.TOP)
-        for edge in (LayerShell.Edge.TOP, LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT):
+        for edge in (LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT):
             LayerShell.set_anchor(self, edge, True)
+        LayerShell.set_anchor(
+            self,
+            LayerShell.Edge.BOTTOM if self.panel_bottom else LayerShell.Edge.TOP,
+            True)
         LayerShell.set_exclusive_zone(self, height)
         LayerShell.set_keyboard_mode(self, LayerShell.KeyboardMode.NONE)
 
@@ -411,6 +427,8 @@ class Shell(Gtk.Window):
         self.calendar_win = None
         self.calendar = None
         self.calendar_hover = False
+        self.calendar_timeout = 0
+        self.session_timeout = 0
         self.task_menu = TaskMenu(self)
 
         # Gtk.Label is not reliably pickable; a flat button gives the clock
@@ -488,7 +506,6 @@ class Shell(Gtk.Window):
         LayerShell.init_for_window(win)
         LayerShell.set_namespace(win, "reich-clock-calendar")
         LayerShell.set_layer(win, LayerShell.Layer.OVERLAY)
-        LayerShell.set_anchor(win, LayerShell.Edge.TOP, True)
         LayerShell.set_anchor(win, LayerShell.Edge.LEFT, True)
         LayerShell.set_exclusive_zone(win, 0)
         LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.NONE)
@@ -505,28 +522,67 @@ class Shell(Gtk.Window):
         win.add_controller(motion)
         self.calendar_win = win
 
+    def hide_calendar(self):
+        if self.calendar_timeout:
+            GLib.source_remove(self.calendar_timeout)
+            self.calendar_timeout = 0
+        if self.calendar_win is not None:
+            self.calendar_win.set_visible(False)
+
+    def hide_session_menu(self):
+        if self.session_timeout:
+            GLib.source_remove(self.session_timeout)
+            self.session_timeout = 0
+        if self.session_win is not None:
+            self.session_win.set_visible(False)
+
+    def calendar_expired(self):
+        self.calendar_timeout = 0
+        if self.calendar_win is not None:
+            self.calendar_win.set_visible(False)
+        return False
+
+    def session_expired(self):
+        self.session_timeout = 0
+        if self.session_win is not None:
+            self.session_win.set_visible(False)
+        return False
+
     def toggle_calendar(self):
         self.ensure_calendar()
         if self.calendar_win.get_visible():
-            self.calendar_win.set_visible(False)
+            self.hide_calendar()
             return
-        if self.session_win is not None:
-            self.session_win.set_visible(False)
+        self.hide_session_menu()
         ok, rect = self.clock.compute_bounds(self)
         left = 0
         if ok:
             left = int(rect.origin.x + rect.size.width / 2) - 140
         left = max(0, min(left, self.width - 284))
         LayerShell.set_margin(self.calendar_win, LayerShell.Edge.LEFT, left)
-        LayerShell.set_margin(self.calendar_win, LayerShell.Edge.TOP,
-                              int(self.ui["panel_height"]) + 2)
+        if self.panel_bottom:
+            LayerShell.set_anchor(self.calendar_win, LayerShell.Edge.TOP, False)
+            LayerShell.set_anchor(self.calendar_win, LayerShell.Edge.BOTTOM, True)
+            LayerShell.set_margin(self.calendar_win, LayerShell.Edge.BOTTOM,
+                                  int(self.ui["panel_height"]) + 2)
+            LayerShell.set_margin(self.calendar_win, LayerShell.Edge.TOP, 0)
+        else:
+            LayerShell.set_anchor(self.calendar_win, LayerShell.Edge.BOTTOM, False)
+            LayerShell.set_anchor(self.calendar_win, LayerShell.Edge.TOP, True)
+            LayerShell.set_margin(self.calendar_win, LayerShell.Edge.TOP,
+                                  int(self.ui["panel_height"]) + 2)
+            LayerShell.set_margin(self.calendar_win, LayerShell.Edge.BOTTOM, 0)
         self.calendar_hover = False
         self.calendar_win.present()
+        if self.calendar_timeout:
+            GLib.source_remove(self.calendar_timeout)
+        self.calendar_timeout = GLib.timeout_add_seconds(
+            25, self.calendar_expired)
 
     def calendar_leave(self, *_args):
         if self.calendar_hover:
             self.calendar_hover = False
-            self.calendar_win.set_visible(False)
+            self.hide_calendar()
 
     def ensure_session_menu(self):
         if self.session_win is not None:
@@ -536,9 +592,7 @@ class Shell(Gtk.Window):
         LayerShell.init_for_window(win)
         LayerShell.set_namespace(win, "reich-session-menu")
         LayerShell.set_layer(win, LayerShell.Layer.OVERLAY)
-        LayerShell.set_anchor(win, LayerShell.Edge.TOP, True)
         LayerShell.set_anchor(win, LayerShell.Edge.RIGHT, True)
-        LayerShell.set_margin(win, LayerShell.Edge.TOP, 34)
         LayerShell.set_margin(win, LayerShell.Edge.RIGHT, 8)
         LayerShell.set_exclusive_zone(win, 0)
         LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.NONE)
@@ -568,10 +622,27 @@ class Shell(Gtk.Window):
     def toggle_session_menu(self):
         self.ensure_session_menu()
         if self.session_win.get_visible():
-            self.session_win.set_visible(False)
+            self.hide_session_menu()
         else:
-            if self.calendar_win is not None:
-                self.calendar_win.set_visible(False)
+            self.hide_calendar()
+            if self.panel_bottom:
+                LayerShell.set_anchor(self.session_win,
+                                      LayerShell.Edge.TOP, False)
+                LayerShell.set_anchor(self.session_win,
+                                      LayerShell.Edge.BOTTOM, True)
+                LayerShell.set_margin(self.session_win,
+                                      LayerShell.Edge.BOTTOM, 34)
+                LayerShell.set_margin(self.session_win,
+                                      LayerShell.Edge.TOP, 0)
+            else:
+                LayerShell.set_anchor(self.session_win,
+                                      LayerShell.Edge.BOTTOM, False)
+                LayerShell.set_anchor(self.session_win,
+                                      LayerShell.Edge.TOP, True)
+                LayerShell.set_margin(self.session_win,
+                                      LayerShell.Edge.TOP, 34)
+                LayerShell.set_margin(self.session_win,
+                                      LayerShell.Edge.BOTTOM, 0)
             self.session_win.present()
 
     def session_action(self, _button, command):
@@ -586,6 +657,12 @@ class Shell(Gtk.Window):
         self.ui = reich_ui.load()
         self.provider.load_from_data(reich_ui.panel_css(self.ui).encode())
         height = self.ui["panel_height"]
+        bottom = self.ui["panel_position"] == "bottom"
+        if bottom != self.panel_bottom:
+            # Layer-shell anchors cannot be changed on a mapped surface. Re-exec
+            # so the panel (and its menus) are rebuilt on the new edge.
+            os.execv(sys.executable,
+                     [sys.executable, os.path.abspath(__file__)])
         self.set_default_size(self.width, height)
         self.panel_box.set_size_request(-1, height)
         LayerShell.set_exclusive_zone(self, height)

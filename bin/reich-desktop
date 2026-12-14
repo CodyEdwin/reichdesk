@@ -425,6 +425,8 @@ class Desktop(Gtk.Window):
         return 1280, 800
 
     def origin(self):
+        if self.ui.get("panel_position") == "bottom":
+            return model.MARGIN, 8
         return model.MARGIN, int(self.ui["panel_height"]) + 8
 
     def columns(self):
@@ -434,7 +436,17 @@ class Desktop(Gtk.Window):
     def rows(self):
         _width, height = self.output_size()
         top = self.origin()[1]
-        return max(1, (height - top - model.MARGIN) // model.CELL_H)
+        if self.ui.get("panel_position") == "bottom":
+            reserve = int(self.ui["panel_height"]) + 8
+        else:
+            reserve = model.MARGIN
+        return max(1, (height - top - reserve) // model.CELL_H)
+
+    def bottom_limit(self):
+        _width, height = self.output_size()
+        if self.ui.get("panel_position") == "bottom":
+            return height - int(self.ui["panel_height"]) - 4
+        return height - 4
 
     def bounds(self):
         return self.columns(), self.rows()
@@ -678,7 +690,7 @@ class Desktop(Gtk.Window):
         width, height = self.output_size()
         origin_x, origin_y = self.origin()
         max_x = width - (model.CELL_W - 8) - 4
-        max_y = height - (model.CELL_H - 8) - 4
+        max_y = self.bottom_limit() - (model.CELL_H - 8)
         x = max(0, min(int(self.drag_origin[0] + dx), max_x))
         y = max(origin_y, min(int(self.drag_origin[1] + dy), max_y))
         self.area.move(tile, x, y)

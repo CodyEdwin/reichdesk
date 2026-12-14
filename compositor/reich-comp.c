@@ -356,8 +356,12 @@ static void server_new_output(struct wl_listener *listener, void *data) {
 static struct wlr_box workarea(struct server *s) {
     struct wlr_box box;
     wlr_output_layout_get_box(s->output_layout, NULL, &box);
-    box.y += s->ui.panel_height;
-    box.height -= s->ui.panel_height;
+    if (strcmp(s->ui.panel_position, "bottom") == 0) {
+        box.height -= s->ui.panel_height;
+    } else {
+        box.y += s->ui.panel_height;
+        box.height -= s->ui.panel_height;
+    }
     if (box.height < 1) {
         box.height = 1;
     }
@@ -1547,6 +1551,9 @@ static void x11_view_map(struct wl_listener *listener, void *data) {
         v->y = xs->y;
         v->w = xs->width > 0 ? xs->width : 1;
         v->h = xs->height > 0 ? xs->height : 1;
+        if (view->decor != NULL) {
+            wlr_scene_node_set_enabled(&decor_tree(view->decor)->node, false);
+        }
         wlr_scene_node_set_position(&v->tree->node, v->x, v->y);
         wlr_scene_node_set_position(&view->content->node, 0, 0);
         if (view->decor != NULL) {
@@ -1802,7 +1809,12 @@ static void server_new_xwayland_surface(struct wl_listener *listener,
         free(view);
         return;
     }
-    view->decor = decor_create(view->v.tree, WINDOW_W);
+    /* Override-redirect surfaces are unmanaged: no titlebar buffer at all.
+       Creating one and only hiding it on map left a stray "Window" card at
+       the output origin when the panel moved to the bottom. */
+    if (!xs->override_redirect) {
+        view->decor = decor_create(view->v.tree, WINDOW_W);
+    }
     view->associate.notify = x11_view_associate;
     view->dissociate.notify = x11_view_dissociate;
     view->destroy.notify = x11_view_destroy;

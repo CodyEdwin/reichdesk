@@ -10,6 +10,7 @@ void ui_config_defaults(struct ui_config *cfg) {
              "JetBrainsMono Nerd Font");
     cfg->font_size = 12.0;
     cfg->panel_height = 30;
+    snprintf(cfg->panel_position, sizeof(cfg->panel_position), "top");
     snprintf(cfg->panel_bg, sizeof(cfg->panel_bg), "#101720");
     snprintf(cfg->panel_fg, sizeof(cfg->panel_fg), "#d7dde5");
     snprintf(cfg->panel_accent, sizeof(cfg->panel_accent), "#1793d1");
@@ -69,6 +70,11 @@ void ui_config_load(struct ui_config *cfg) {
             int height = atoi(value);
             if (height >= 20 && height <= 60) {
                 cfg->panel_height = height;
+            }
+        } else if (strcmp(key, "panel_position") == 0) {
+            if (strcmp(value, "top") == 0 || strcmp(value, "bottom") == 0) {
+                snprintf(cfg->panel_position, sizeof(cfg->panel_position),
+                         "%s", value);
             }
         } else if (strcmp(key, "panel_bg") == 0) {
             snprintf(cfg->panel_bg, sizeof(cfg->panel_bg), "%s", value);
