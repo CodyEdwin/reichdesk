@@ -197,6 +197,7 @@ struct view {
     bool registered;
     bool minimized;
     bool maximized;
+    bool on_top;
     bool fullscreen;
     bool fs_prev_maximized;
     bool hidden_by_desktop;
@@ -466,6 +467,14 @@ static void view_set_active(struct view *v, bool active) {
 
 static void view_raise(struct view *v) {
     wlr_scene_node_raise_to_top(&v->tree->node);
+    /* Sticky-on-top windows sit above normal windows. Raising them in MRU
+     * order keeps the most recently focused on-top window highest. */
+    struct view *other;
+    wl_list_for_each_reverse(other, &v->server->views, link) {
+        if (other->on_top && other->mapped && !other->minimized) {
+            wlr_scene_node_raise_to_top(&other->tree->node);
+        }
+    }
 }
 
 static struct view *view_top_visible(struct server *s) {
@@ -2211,6 +2220,10 @@ static void windowmenu_run(struct server *server, int action) {
             view_maximize(v);
         }
         break;
+    case WINDOWMENU_TOGGLE_ON_TOP:
+        v->on_top = !v->on_top;
+        view_raise(v);
+        break;
     case WINDOWMENU_MINIMIZE:
         view_minimize(v);
         break;
@@ -2298,7 +2311,7 @@ static void cursor_button(struct wl_listener *listener, void *data) {
             server->cursor->y < v->y + DECOR_HEIGHT) {
             if (event->button == BTN_RIGHT) {
                 server->windowmenu_view = v->id;
-                windowmenu_show(server->windowmenu, v->maximized,
+                windowmenu_show(server->windowmenu, v->maximized, v->on_top,
                                 server->cursor->x, server->cursor->y,
                                 OUTPUT_W, OUTPUT_H, server->ui.font_family,
                                 server->ui.font_size);

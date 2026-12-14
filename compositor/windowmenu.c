@@ -29,6 +29,7 @@ struct windowmenu {
     double y;
     bool open;
     bool maximized;
+    bool on_top;
     int hover;
     char font_family[64];
     double font_size;
@@ -74,10 +75,12 @@ static void rounded_rect(cairo_t *cr, double x, double y, double w, double h,
     cairo_close_path(cr);
 }
 
-static const char *item_label(bool maximized, int index) {
+static const char *item_label(bool maximized, bool on_top, int index) {
     switch (index) {
     case WINDOWMENU_TOGGLE_MAXIMIZE:
         return maximized ? "Restore" : "Maximize";
+    case WINDOWMENU_TOGGLE_ON_TOP:
+        return on_top ? "Remove from Top" : "Always on Top";
     case WINDOWMENU_MINIMIZE:
         return "Minimize";
     case WINDOWMENU_MOVE:
@@ -127,7 +130,7 @@ static void menu_render(struct windowmenu *menu) {
             cairo_set_source_rgb(cr, 0.84, 0.87, 0.90);
         }
         cairo_move_to(cr, 14, y + MENU_ROW / 2.0 + font_size / 2.0 - 3);
-        cairo_show_text(cr, item_label(menu->maximized, i));
+        cairo_show_text(cr, item_label(menu->maximized, menu->on_top, i));
     }
 
     cairo_surface_flush(surface);
@@ -179,13 +182,14 @@ void windowmenu_destroy(struct windowmenu *menu) {
     free(menu);
 }
 
-void windowmenu_show(struct windowmenu *menu, bool maximized, double x,
-                     double y, int output_w, int output_h,
+void windowmenu_show(struct windowmenu *menu, bool maximized, bool on_top,
+                     double x, double y, int output_w, int output_h,
                      const char *font_family, double font_size) {
     if (menu == NULL) {
         return;
     }
     menu->maximized = maximized;
+    menu->on_top = on_top;
     menu->hover = 0;
     if (font_family != NULL) {
         snprintf(menu->font_family, sizeof(menu->font_family), "%s",

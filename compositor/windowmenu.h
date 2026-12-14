@@ -16,11 +16,12 @@
 enum windowmenu_action {
     WINDOWMENU_NONE = -1,
     WINDOWMENU_TOGGLE_MAXIMIZE = 0,
-    WINDOWMENU_MINIMIZE = 1,
-    WINDOWMENU_MOVE = 2,
-    WINDOWMENU_RESIZE = 3,
-    WINDOWMENU_CLOSE = 4,
-    WINDOWMENU_ITEMS = 5,
+    WINDOWMENU_TOGGLE_ON_TOP = 1,
+    WINDOWMENU_MINIMIZE = 2,
+    WINDOWMENU_MOVE = 3,
+    WINDOWMENU_RESIZE = 4,
+    WINDOWMENU_CLOSE = 5,
+    WINDOWMENU_ITEMS = 6,
 };
 
 struct windowmenu;
@@ -28,8 +29,8 @@ struct windowmenu;
 struct windowmenu *windowmenu_create(struct wlr_scene_tree *parent);
 void windowmenu_destroy(struct windowmenu *menu);
 
-void windowmenu_show(struct windowmenu *menu, bool maximized, double x,
-                     double y, int output_w, int output_h,
+void windowmenu_show(struct windowmenu *menu, bool maximized, bool on_top,
+                     double x, double y, int output_w, int output_h,
                      const char *font_family, double font_size);
 void windowmenu_hide(struct windowmenu *menu);
 bool windowmenu_is_open(struct windowmenu *menu);

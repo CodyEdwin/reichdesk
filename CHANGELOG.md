@@ -1,5 +1,16 @@
 # Changelog — reichdesk
 
+## 0.28.5 — 2026-12-14
+
+- **Always on Top** in the X11 window menu: toggles a sticky stacking flag;
+  on-top views are re-raised above normal windows in MRU order whenever a view
+  is focused/raised. The label flips between "Always on Top" and "Remove from
+  Top"; keyboard navigation includes the new row.
+- Verified with two pcmanfm windows: the on-top window stayed above the focused
+  window, and toggling off let the focused window come forward.
+- Limits: X11 window menu only (Wayland CSD apps use client menus); multiple
+  on-top windows stack in MRU order.
+
 ## 0.28.4 — 2026-12-14
 
 - **XDG popups follow their parent**: the unconstrain box is translated into
