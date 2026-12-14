@@ -41,6 +41,8 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.28.3 — desktop Shift+arrow rectangular range selection (`rect_range` in the
+  model, anchor/focus logic in reich-desktop); verified grow/shrink live.
 - 0.11.0 — X11 server-side titlebars (decor.c: cairo, JetBrains Mono, buttons,
   drag, double-click, clamp); desktop font policy JetBrains Mono Nerd Font.
 - 0.10.1 — xdg state-aware maximize/minimize; X11 maximize toggle; documented

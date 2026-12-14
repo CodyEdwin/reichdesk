@@ -36,7 +36,7 @@ def main():
         assert again.assign(["a", "b", "c", "d"], 3, 2) == [
             ("a", 0, 0), ("b", 0, 1), ("c", 1, 0), ("d", 1, 1)]
 
-        # Dropping onto an occupant swaps the two positions.
+    # Dropping onto an occupant swaps the two positions.
         assert again.move("a", 1, 0, 3, 2) == (1, 0)
         assert again.cells["a"] == (1, 0)
         assert again.cells["c"] == (0, 0)
@@ -68,6 +68,15 @@ def main():
         loaded = model.Placements(os.path.join(tmp, "icons.json"))
         loaded.load()
         assert loaded.cells == {"x": (0, 0)}, loaded.cells
+
+    # Shift+arrow range selection: rectangular, inclusive, order-independent.
+    cells = {"a": (0, 0), "b": (2, 0), "c": (1, 1), "d": (0, 2)}
+    assert model.rect_range(cells, "a", "b") == {"a", "b"}
+    assert model.rect_range(cells, "b", "a") == {"a", "b"}
+    assert model.rect_range(cells, "a", "d") == {"a", "d"}
+    assert model.rect_range(cells, "a", "c") == {"a", "c"}
+    assert model.rect_range(cells, "a", "a") == {"a"}
+    assert model.rect_range(cells, "zz", "a") == set()
 
     assert model.validate_name("ok") is None
     assert model.validate_name("") is not None

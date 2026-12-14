@@ -35,6 +35,24 @@ def validate_name(name):
     return None
 
 
+def rect_range(cells, anchor, focus):
+    """Names whose cells fall inside the anchor..focus rectangle.
+
+    ``cells`` maps name -> (col, row). Shift+arrow uses this to select the
+    visible block between a fixed anchor and the moving focus; both endpoints
+    are included and reversing the direction shrinks the block. Returns an
+    empty set when either endpoint is missing.
+    """
+    if anchor not in cells or focus not in cells:
+        return set()
+    anchor_col, anchor_row = cells[anchor]
+    focus_col, focus_row = cells[focus]
+    col0, col1 = sorted((anchor_col, focus_col))
+    row0, row1 = sorted((anchor_row, focus_row))
+    return {name for name, (col, row) in cells.items()
+            if col0 <= col <= col1 and row0 <= row <= row1}
+
+
 class Placements:
     """Name -> grid cell mapping with deterministic free-cell assignment."""
 

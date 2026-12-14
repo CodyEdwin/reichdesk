@@ -1,5 +1,19 @@
 # Changelog — reichdesk
 
+## 0.28.3 — 2026-12-14
+
+- **Shift+arrow range selection on the desktop**: Shift+Left/Right/Up/Down
+  extends a rectangular block from a fixed anchor to the moving focus; reversing
+  the direction shrinks it. The anchor is set by focus movement,
+  click/Ctrl+click, Select All and the rubber band, and cleared by Escape or an
+  empty click.
+- `reich_desktop_model.rect_range()` is a pure, unit-tested helper; the GTK
+  layer only applies the resulting names.
+- Verified live: Shift+Down twice selected aaa–ccc, Shift+Up shrank the block to
+  aaa–bbb.
+- Limits: the block is rectangular by grid cell, so irregular placements select
+  every icon inside the bounding box; there is no Ctrl+Shift additive mode.
+
 ## 0.28.2 — 2026-12-14
 
 - **Keyboard navigation for the window menu**: Up/Down move the highlighted row

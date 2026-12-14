@@ -33,9 +33,12 @@ native Android-surface backend later.
 - **Our own compositor**: `reich-comp` (wlroots 0.20 scene graph) implements
   xdg-shell toplevels, layer-shell, screencopy, xdg-output, virtual
   pointer/keyboard input from wayvnc, and **XWayland** (verified with
-  pcmanfm). Clicking a window raises and focuses it. `REICHDESK_COMPOSITOR=reich-comp`
-  selects it as an opt-in preview; sway remains the default until window
-  management and popups land.
+  pcmanfm). Clicking a window raises and focuses it; it is the default session
+  (`REICHDESK_COMPOSITOR=sway` keeps the fallback).
+- **Desktop icon layer** (`reich-desktop`): persisted grid placements, drag and
+  drag-to-folder, rubber-band selection, Ctrl+click, Ctrl+A, Shift+arrow
+  rectangular range selection, Space/Enter/Delete/F2/Escape, rename and
+  properties cards.
 - wayvnc needs direct scan-out disabled for correct captures:
   `WLR_SCENE_DISABLE_DIRECT_SCANOUT=1` (set by `reichdesk`).
 - The ReichArch Android app has a native **Java RFB viewer**

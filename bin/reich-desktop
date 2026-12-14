@@ -11,10 +11,11 @@ Open/Rename/Move to Trash, right click on empty space opens the desktop menu.
 Menus and the rename box are layer-shell cards because a Gtk.Popover on a layer
 surface produces a parentless xdg popup, which the compositor ignores.
 
-Limitations: one placement map for all outputs; multi-select uses the rubber
-band, Select All or Ctrl+click; rename rejects hidden (dot) names; a
-group move that would displace unselected icons falls back to moving only the
-dragged tile; drag-to-folder silently skips collisions/failures.
+Limitations: one placement map for all outputs; multi-select uses Shift+arrow
+(a rectangular block), the rubber band, Select All or Ctrl+click; rename
+rejects hidden (dot) names; a group move that would displace unselected icons
+falls back to moving only the dragged tile; drag-to-folder silently skips
+collisions/failures.
 """
 import grp
 import os
@@ -507,6 +508,7 @@ class Desktop(Gtk.Window):
         self.placements = {}
         self.selection = set()
         self.focus = None
+        self.sel_anchor = None
         self.band = None
         self.band_active = False
         self.press_origin = None
@@ -613,12 +615,14 @@ class Desktop(Gtk.Window):
         self.placements.clear()
         self.selection.clear()
         self.focus = None
+        self.sel_anchor = None
 
     def reload(self):
         if self.dragging is not None:
             self.reload_pending = True
             return
         previous_focus = self.focus
+        previous_anchor = self.sel_anchor
         self.clear()
         directory = self.desktop_dir()
         try:
@@ -641,6 +645,8 @@ class Desktop(Gtk.Window):
         self.selection.intersection_update(self.buttons)
         if previous_focus in self.buttons:
             self.focus = previous_focus
+        if previous_anchor in self.buttons:
+            self.sel_anchor = previous_anchor
         self.apply_selection()
         self.apply_focus()
         self.positions.save()
@@ -704,6 +710,7 @@ class Desktop(Gtk.Window):
         if self.selection:
             self.selection.clear()
             self.apply_selection()
+        self.sel_anchor = None
         if not keep_focus:
             self.clear_focus()
 
@@ -738,10 +745,12 @@ class Desktop(Gtk.Window):
         else:
             if self.selection == {name}:
                 self.set_focus(name)
+                self.sel_anchor = name
                 return
             self.selection = {name}
         self.set_focus(name)
         self.apply_selection()
+        self.sel_anchor = name if name in self.selection else None
 
     def select_all(self):
         self.selection = set(self.buttons)
@@ -749,6 +758,16 @@ class Desktop(Gtk.Window):
             self.focus = sorted(self.buttons)[0] if self.buttons else None
         self.apply_selection()
         self.apply_focus()
+        self.sel_anchor = self.focus
+
+    def select_range(self, anchor, focus):
+        """Select the rectangular block between two grid cells."""
+        names = (model.rect_range(self.positions.cells, anchor, focus)
+                 & set(self.buttons))
+        if names == self.selection:
+            return
+        self.selection = names
+        self.apply_selection()
 
     def icon_at(self, x, y):
         for name, (px, py) in self.placements.items():
@@ -830,7 +849,20 @@ class Desktop(Gtk.Window):
                 1 if keyval == Gdk.KEY_Right else 0)
             dy = -1 if keyval == Gdk.KEY_Up else (
                 1 if keyval == Gdk.KEY_Down else 0)
-            self.move_focus(dx, dy)
+            if state & Gdk.ModifierType.SHIFT_MASK:
+                # The anchor is fixed when the shift gesture starts; rebuilding
+                # the block from it makes reversing the direction shrink it.
+                anchor = (self.sel_anchor if self.sel_anchor in self.buttons
+                          else self.focus)
+                self.move_focus(dx, dy)
+                if anchor is None:
+                    anchor = self.focus
+                self.sel_anchor = anchor
+                if anchor is not None and self.focus is not None:
+                    self.select_range(anchor, self.focus)
+            else:
+                self.move_focus(dx, dy)
+                self.sel_anchor = self.focus
             return True
         if keyval == Gdk.KEY_space and self.focus is not None:
             self.select(self.focus, additive=True)
@@ -890,7 +922,9 @@ class Desktop(Gtk.Window):
             self.update_band_widget()
             if self.selection:
                 self.set_focus(sorted(self.selection)[0])
+                self.sel_anchor = self.focus
             else:
+                self.sel_anchor = None
                 self.clear_focus()
         elif self.press_origin is not None and not self.press_on_icon:
             self.selection.clear()
