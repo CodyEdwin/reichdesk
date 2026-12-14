@@ -141,7 +141,8 @@ button.tray:hover { background-color: %(hover)s; border-radius: 4px; }
     background-color: %(bg)s; border: 1px solid %(line)s;
     border-radius: 8px; padding: 6px;
 }
-.session-menu button, .tray-menu button, .panel-menu button { padding: 6px 10px; }
+.session-menu button, .tray-menu button, .panel-menu button, \
+.session-menu checkbutton { padding: 6px 10px; }
 .calendar-card {
     background-color: %(bg)s; border: 1px solid %(line)s;
     border-radius: 8px; padding: 8px;

@@ -1,5 +1,20 @@
 # Changelog — reichdesk
 
+## 0.27.4 — 2026-12-14
+
+- **Fixed desktop notifications**: `Notifications` never stored the application,
+  so the first `Notify` raised and the catch-all returned
+  `org.freedesktop.Notifications.Error: invalid arguments`. Cards now render as
+  designed; unexpected calls are logged instead of silently mislabelled.
+- **Do not disturb**: session menu checkbox suppresses notification cards
+  (calls are still accepted and acknowledged), closes visible cards when
+  enabled, and persists in `~/.config/reichdesk/notifications.conf` across
+  panel/session restarts.
+- Verified: normal card, DND on suppresses, restart keeps DND checked, DND off
+  restores cards.
+- Limits: notifications received while DND is on are not kept in a history;
+  there is no notification-centre UI yet.
+
 ## 0.27.3 — 2026-12-14
 
 - **Settings → Autostart**: lists `~/.config/autostart` and

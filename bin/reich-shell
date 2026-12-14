@@ -11,6 +11,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, "/usr/local/lib/reichdesk")
@@ -77,14 +78,48 @@ NOTIFY_XML = """
 """
 
 
+def dnd_path():
+    home = os.environ.get("HOME") or "/home/reich"
+    return os.path.join(home, ".config", "reichdesk", "notifications.conf")
+
+
+def load_dnd():
+    try:
+        with open(dnd_path(), encoding="utf-8") as handle:
+            for line in handle:
+                if line.strip() == "dnd=1":
+                    return True
+    except OSError:
+        pass
+    return False
+
+
+def save_dnd(enabled):
+    target = dnd_path()
+    directory = os.path.dirname(target)
+    try:
+        os.makedirs(directory, exist_ok=True)
+        fd, temp = tempfile.mkstemp(dir=directory, prefix=".notify-", text=True)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write("dnd=%d\n" % (1 if enabled else 0))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, target)
+        return True
+    except OSError:
+        return False
+
+
 class Notifications:
     """org.freedesktop.Notifications host rendered as layer-shell cards."""
 
     def __init__(self, app):
+        self.app = app
         self.next_id = 1
         self.active = {}
         self.win = None
         self.box = None
+        self.dnd = load_dnd()
         try:
             self.conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         except GLib.Error:
@@ -151,11 +186,22 @@ class Notifications:
                     "(ssss)", ("reich-notify", "ReichArch", "1.0", "1.2")))
             else:
                 invocation.return_value(None)
-        except Exception:
+        except Exception as error:
+            print("notifications: invalid call:", error, flush=True)
             invocation.return_dbus_error("org.freedesktop.Notifications.Error",
                                          "invalid arguments")
 
+    def set_dnd(self, enabled):
+        self.dnd = bool(enabled)
+        save_dnd(self.dnd)
+        if self.dnd:
+            for nid in list(self.active):
+                self.close(nid)
+
     def show(self, nid, summary, body, timeout):
+        # Do-not-disturb accepts the call but does not draw a card.
+        if self.dnd:
+            return
         self.ensure_window()
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         card.add_css_class("notify-card")
@@ -599,6 +645,11 @@ class Shell(Gtk.Window):
         win.set_default_size(210, -1)
         menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         menu.add_css_class("session-menu")
+        self.dnd_btn = Gtk.CheckButton(label="Do not disturb")
+        self.dnd_btn.set_active(
+            self.get_application().notifications.dnd)
+        self.dnd_btn.connect("toggled", self.on_dnd)
+        menu.append(self.dnd_btn)
         for label, command in (
                 ("Settings", ["reich-settings"]),
                 ("Restart desktop", ["sh", "-c", "reichdesk restart"]),
@@ -644,6 +695,9 @@ class Shell(Gtk.Window):
                 LayerShell.set_margin(self.session_win,
                                       LayerShell.Edge.BOTTOM, 0)
             self.session_win.present()
+
+    def on_dnd(self, button):
+        self.get_application().notifications.set_dnd(button.get_active())
 
     def session_action(self, _button, command):
         if self.session_win is not None:
