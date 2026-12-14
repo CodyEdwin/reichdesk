@@ -48,6 +48,8 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.31.4 — reconfigure layer-shell surfaces (panel/background/icons) on output
+  resize; portrait/landscape relayout verified.
 - 0.31.3 — Wayland DnD plumbing (pointer drag grab, drag icon, focus, teardown
   listeners) + desktop text/uri-list drop target copying into ~/Desktop.
   Engrampa XDS drag-out remains X11-only (upstream limitation).

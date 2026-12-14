@@ -1,5 +1,15 @@
 # Changelog — reichdesk
 
+## 0.31.4 — 2026-12-14
+
+- **Layer surfaces follow output resizes.** The panel, background and desktop
+  icon layer are now reconfigured when the output changes size (portrait /
+  landscape rotation or a different viewer size). Previously the panel kept
+  its old y position and the background stopped short after a rotation.
+- Verified with a 720x1534 portrait resize: the panel moves to the bottom, the
+  wallpaper fills, and windows clamp to the new workarea; restoring 1534x720
+  behaves as before.
+
 ## 0.31.3 — 2026-12-14
 
 - **Drag and drop into the desktop.** The compositor now accepts client drags

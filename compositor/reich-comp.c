@@ -171,6 +171,7 @@ struct server {
     struct wl_listener new_xdg_popup;
     struct wlr_xdg_decoration_manager_v1 *xdg_decoration;
     struct wl_listener new_xdg_decoration;
+    struct wl_list layer_views; /* struct layer_view.link */
     struct wl_listener new_layer_surface;
     struct wl_listener new_xwayland_surface;
     struct wl_listener xwayland_ready;
@@ -275,6 +276,7 @@ struct xdg_view {
 
 struct layer_view {
     struct server *server;
+    struct wl_list link;
     struct wlr_layer_surface_v1 *layer_surface;
     struct wlr_scene_layer_surface_v1 *scene_layer;
     struct wl_listener commit;
@@ -315,6 +317,7 @@ static uint32_t resize_edges_at(struct server *s, struct view *v);
 static void ipc_broadcast(struct server *server);
 static void view_set_fullscreen(struct view *v, bool on);
 static void xdg_apply_decoration(struct xdg_view *view);
+static void layer_view_configure(struct layer_view *view);
 static void view_identity(struct view *v, char *app, size_t app_size,
                           char *title, size_t title_size);
 
@@ -1121,6 +1124,10 @@ static void set_output_size(struct server *s, int w, int h) {
         }
         wlr_output_state_finish(&state);
     }
+    struct layer_view *lv;
+    wl_list_for_each(lv, &s->layer_views, link) {
+        layer_view_configure(lv);
+    }
     struct wlr_box wa = workarea(s);
     struct view *v;
     wl_list_for_each(v, &s->views, link) {
@@ -1906,6 +1913,7 @@ static void layer_view_destroy(struct wl_listener *listener, void *data) {
     wl_list_remove(&view->commit.link);
     wl_list_remove(&view->unmap.link);
     wl_list_remove(&view->destroy.link);
+    wl_list_remove(&view->link);
     free(view);
 }
 
@@ -1963,6 +1971,7 @@ static void server_new_layer_surface(struct wl_listener *listener, void *data) {
     view->map.notify = layer_view_map;
     view->unmap.notify = layer_view_unmap;
     view->destroy.notify = layer_view_destroy;
+    wl_list_insert(&server->layer_views, &view->link);
     view->commit.notify = layer_view_commit;
     wl_signal_add(&surface->surface->events.map, &view->map);
     wl_signal_add(&surface->surface->events.unmap, &view->unmap);
@@ -3511,6 +3520,7 @@ int main(int argc, char **argv) {
     wlr_shm_create_with_renderer(server.display, 1, server.renderer);
     wlr_data_device_manager_create(server.display);
 
+    wl_list_init(&server.layer_views);
     server.output_layout = wlr_output_layout_create(server.display);
     server.scene = wlr_scene_create();
     server.scene_layout =
