@@ -5,9 +5,11 @@ Appearance (font, panel colors, wallpaper), shortcuts reference, about.
 Writes the shared ui.conf read by the compositor titlebars, panel, launcher and
 background, then asks the running components to reload.
 """
+import glob
 import os
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, "/usr/local/lib/reichdesk")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -16,8 +18,9 @@ import reich_ui
 
 import gi
 
+gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gdk, Gtk
+from gi.repository import Gdk, GLib, Gtk, Pango
 
 SHORTCUTS = [
     ("Super+Return", "Open a terminal (foot)"),
@@ -35,6 +38,111 @@ SHORTCUTS = [
     ("Alt+right-drag", "Resize window"),
     ("Middle-click task", "Close window from the taskbar"),
 ]
+
+
+AUTOSTART_USER = os.path.join(os.path.expanduser("~"), ".config", "autostart")
+AUTOSTART_SYSTEM = "/etc/xdg/autostart"
+
+
+def desktop_keys(path):
+    """Read the [Desktop Entry] key/value pairs of a .desktop file."""
+    data = {}
+    in_entry = False
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                line = line.strip()
+                if line.startswith("["):
+                    in_entry = line == "[Desktop Entry]"
+                    continue
+                if not in_entry or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                data.setdefault(key, value)
+    except OSError:
+        return None
+    return data
+
+
+def autostart_entries():
+    """Unique entries, user files overriding system ones by file name."""
+    entries = {}
+    for directory, source in ((AUTOSTART_SYSTEM, "System"),
+                              (AUTOSTART_USER, "User")):
+        for path in glob.glob(os.path.join(directory, "*.desktop")):
+            data = desktop_keys(path)
+            if data is None or not data.get("Exec"):
+                continue
+            base = os.path.basename(path)
+            hidden = data.get("Hidden", "").lower() in ("true", "1")
+            enabled = (not hidden
+                       and data.get("X-GNOME-Autostart-enabled", "true").lower()
+                       not in ("false", "0"))
+            entries[base] = {
+                "base": base,
+                "name": data.get("Name") or base,
+                "exec": data.get("Exec"),
+                "enabled": enabled,
+                "source": source,
+                "path": path,
+            }
+    return sorted(entries.values(), key=lambda entry: entry["name"].casefold())
+
+
+def set_autostart(base, enabled):
+    """Write (or copy) a user override enabling/disabling an entry."""
+    os.makedirs(AUTOSTART_USER, exist_ok=True)
+    target = os.path.join(AUTOSTART_USER, base)
+    if os.path.isfile(target):
+        source = target
+    else:
+        source = os.path.join(AUTOSTART_SYSTEM, base)
+    try:
+        with open(source, encoding="utf-8", errors="replace") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        lines = ["[Desktop Entry]", "Type=Application",
+                 "Name=%s" % base, "Exec=true"]
+
+    start = None
+    end = len(lines)
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped == "[Desktop Entry]":
+            start = index
+        elif start is not None and stripped.startswith("["):
+            end = index
+            break
+    if start is None:
+        lines = ["[Desktop Entry]"] + lines
+        start, end = 0, len(lines)
+    kept = [line for line in lines[start + 1:end]
+            if not line.strip().startswith("Hidden=")
+            and not line.strip().startswith("X-GNOME-Autostart-enabled=")]
+    if enabled:
+        kept.extend(["Hidden=false", "X-GNOME-Autostart-enabled=true"])
+    else:
+        kept.extend(["Hidden=true"])
+    lines = lines[:start + 1] + kept + lines[end:]
+
+    directory = os.path.dirname(target)
+    fd, temp = tempfile.mkstemp(dir=directory, prefix=".autostart-", text=True)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temp, 0o644)
+        os.replace(temp, target)
+        return True
+    except OSError:
+        return False
+    finally:
+        if os.path.exists(temp):
+            try:
+                os.unlink(temp)
+            except OSError:
+                pass
 
 
 def field(grid, row, label, widget):
@@ -71,6 +179,7 @@ class Settings(Gtk.ApplicationWindow):
 
         stack.add_titled(self.appearance_page(), "appearance", "Appearance")
         stack.add_titled(self.shortcuts_page(), "shortcuts", "Shortcuts")
+        stack.add_titled(self.autostart_page(), "autostart", "Autostart")
         stack.add_titled(self.about_page(), "about", "About")
         self.set_child(stack)
 
@@ -174,6 +283,79 @@ class Settings(Gtk.ApplicationWindow):
             grid.attach(action_label, 1, row, 1, 1)
         box.append(grid)
         return box
+
+    def autostart_page(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_margin_top(18)
+        box.set_margin_bottom(18)
+        box.set_margin_start(18)
+        box.set_margin_end(18)
+        title = Gtk.Label(label="Session autostart")
+        title.set_xalign(0)
+        title.add_css_class("title-2")
+        box.append(title)
+        note = Gtk.Label(
+            label="Programs launched with the desktop. Changes are written as "
+                  "user overrides in ~/.config/autostart and apply at the next "
+                  "session start; system files are never modified.")
+        note.set_xalign(0)
+        note.set_wrap(True)
+        note.add_css_class("dim-label")
+        box.append(note)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_vexpand(True)
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.autostart_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,
+                                     spacing=6)
+        scroller.set_child(self.autostart_box)
+        box.append(scroller)
+        self.refresh_autostart()
+        return box
+
+    def refresh_autostart(self):
+        child = self.autostart_box.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            self.autostart_box.remove(child)
+            child = nxt
+        entries = autostart_entries()
+        if not entries:
+            empty = Gtk.Label(label="No autostart entries found.")
+            empty.set_xalign(0)
+            empty.add_css_class("dim-label")
+            self.autostart_box.append(empty)
+            return False
+        for entry in entries:
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            text.set_hexpand(True)
+            name = Gtk.Label(label=entry["name"])
+            name.set_xalign(0)
+            name.set_ellipsize(Pango.EllipsizeMode.END)
+            detail = Gtk.Label(label="%s · %s" % (entry["source"],
+                                                 entry["exec"]))
+            detail.set_xalign(0)
+            detail.add_css_class("dim-label")
+            detail.set_ellipsize(Pango.EllipsizeMode.END)
+            text.append(name)
+            text.append(detail)
+            switch = Gtk.Switch()
+            switch.set_active(entry["enabled"])
+            switch.set_valign(Gtk.Align.CENTER)
+            switch.connect("state-set", self.on_autostart, entry)
+            row.append(text)
+            row.append(switch)
+            self.autostart_box.append(row)
+        return False
+
+    def on_autostart(self, _switch, enabled, entry):
+        if not set_autostart(entry["base"], bool(enabled)):
+            self.notify("Could not write the autostart override")
+        else:
+            self.notify("%s %s (next session)" % (
+                entry["name"], "enabled" if enabled else "disabled"))
+        GLib.idle_add(self.refresh_autostart)
+        return False
 
     def about_page(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)

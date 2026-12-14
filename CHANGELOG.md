@@ -1,5 +1,18 @@
 # Changelog — reichdesk
 
+## 0.27.3 — 2026-12-14
+
+- **Settings → Autostart**: lists `~/.config/autostart` and
+  `/etc/xdg/autostart` entries with a switch, source (User/System) and Exec
+  command. Toggling writes/copies a user override (`Hidden` +
+  `X-GNOME-Autostart-enabled`), preserving the rest of the entry and never
+  touching system files; the row refreshes to show the new source.
+- Verified: disabling and re-enabling the AT-SPI entry produced correct user
+  files while keeping Name/Exec/conditions.
+- Limits: no add/delete-entry UI, no per-entry delay; `OnlyShowIn`/
+  `NotShowIn` and `AutostartCondition` still gate execution, so entries
+  targeted only at GNOME remain inactive on XFCE.
+
 ## 0.27.2 — 2026-12-14
 
 - **Desktop keyboard navigation**: arrow keys move a visible focus ring to the
