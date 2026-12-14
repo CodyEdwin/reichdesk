@@ -1,5 +1,25 @@
 # Changelog — reichdesk
 
+## 0.27.0 — 2026-12-14
+
+- **Fixed modifier state for every client**: `keyboard_modifiers` passed the
+  wlroots signal payload (the keyboard pointer) to
+  `wlr_seat_keyboard_notify_modifiers`, so clients received garbage instead of
+  Ctrl/Shift state; keyboard enter also sent no modifiers. The compositor now
+  forwards the live `keyboard->modifiers` and includes them on enter and when
+  the virtual keyboard is reattached. Verified uppercase typing in foot and
+  Ctrl-aware clicks for the first time.
+- **Desktop keyboard focus**: the desktop layer uses ON_DEMAND keyboard mode;
+  the compositor focuses it on click (but not at startup, where the terminal
+  keeps focus), so the desktop now supports Ctrl+click additive selection,
+  Ctrl+A select-all, Delete to trash, F2 rename and Escape clear. Clicking a
+  window restores its keyboard focus as before.
+- Verified: startup typing stays in foot, Ctrl+A, Ctrl+click toggle, Delete of
+  a two-icon selection, F2 rename (type + Enter), focus return to foot, all
+  desktop menus/drag still working.
+- Limits: no arrow-key focus navigation or keyboard context-menu key; Delete
+  moves to trash without a confirmation dialog.
+
 ## 0.26.0 — 2026-12-14
 
 - **Drag to folder** on the desktop: dropping one or several selected icons on

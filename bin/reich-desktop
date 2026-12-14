@@ -11,9 +11,8 @@ Open/Rename/Move to Trash, right click on empty space opens the desktop menu.
 Menus and the rename box are layer-shell cards because a Gtk.Popover on a layer
 surface produces a parentless xdg popup, which the compositor ignores.
 
-Limitations: one placement map for all outputs; multi-select uses the
-rubber band or Select All (the desktop layer takes no keyboard focus, so
-Ctrl+click modifiers are unavailable); rename rejects hidden (dot) names; a
+Limitations: one placement map for all outputs; multi-select uses the rubber
+band, Select All or Ctrl+click; rename rejects hidden (dot) names; a
 group move that would displace unselected icons falls back to moving only the
 dragged tile; drag-to-folder silently skips collisions/failures.
 """
@@ -470,7 +469,9 @@ class Desktop(Gtk.Window):
                      LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT):
             LayerShell.set_anchor(self, edge, True)
         LayerShell.set_exclusive_zone(self, 0)
-        LayerShell.set_keyboard_mode(self, LayerShell.KeyboardMode.NONE)
+        # ON_DEMAND: the compositor gives the desktop keyboard focus when it is
+        # clicked (Ctrl+click, Ctrl+A, Delete, F2) but not at session startup.
+        LayerShell.set_keyboard_mode(self, LayerShell.KeyboardMode.ON_DEMAND)
 
         self.provider = Gtk.CssProvider()
         self.provider.load_from_data(icon_css(self.ui).encode())
@@ -538,6 +539,9 @@ class Desktop(Gtk.Window):
         motion.connect("motion", self.on_pointer_motion)
         self.area.add_controller(motion)
 
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self.on_key)
+        self.add_controller(keys)
         self.reload()
         self.watch_desktop()
         if GLibUnix is not None:
@@ -695,13 +699,19 @@ class Desktop(Gtk.Window):
             self.selection.clear()
             self.apply_selection()
 
-    def select(self, name):
+    def select(self, name, additive=False):
         if name is None:
             self.clear_selection()
             return
-        if self.selection == {name}:
-            return
-        self.selection = {name}
+        if additive:
+            if name in self.selection:
+                self.selection.discard(name)
+            else:
+                self.selection.add(name)
+        else:
+            if self.selection == {name}:
+                return
+            self.selection = {name}
         self.apply_selection()
 
     def select_all(self):
@@ -750,6 +760,24 @@ class Desktop(Gtk.Window):
             self.area.move(tile, x, y)
             self.placements[name] = (x, y)
 
+    def on_key(self, _controller, keyval, _code, state):
+        if keyval == Gdk.KEY_Escape:
+            self.menu.hide()
+            self.clear_selection()
+            return True
+        if keyval in (Gdk.KEY_Delete, Gdk.KEY_KP_Delete) and self.selection:
+            self.trash_names(sorted(self.selection))
+            return True
+        if keyval == Gdk.KEY_F2 and len(self.selection) == 1:
+            name = next(iter(self.selection))
+            self.open_rename(name, os.path.join(self.desktop_dir(), name))
+            return True
+        if (keyval == Gdk.KEY_a
+                and state & Gdk.ModifierType.CONTROL_MASK):
+            self.select_all()
+            return True
+        return False
+
     def on_pointer_press(self, _gesture, _n, x, y):
         self.menu.hide()
         self.press_origin = (int(x), int(y))
@@ -789,10 +817,12 @@ class Desktop(Gtk.Window):
         self.press_origin = None
         self.press_on_icon = False
 
-    def on_click(self, _gesture, n_press, _x, _y, name, path):
+    def on_click(self, gesture, n_press, _x, _y, name, path):
         if time.monotonic() < self.suppress_click_until:
             return
-        self.select(name)
+        state = gesture.get_current_event_state()
+        additive = bool(state & Gdk.ModifierType.CONTROL_MASK)
+        self.select(name, additive)
         if n_press >= 2:
             self.open_path(path)
 

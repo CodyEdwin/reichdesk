@@ -1427,8 +1427,11 @@ static void layer_view_map(struct wl_listener *listener, void *data) {
      * configuring again on map gives fixed-size surfaces (switcher,
      * notifications) their actual size. */
     layer_view_configure(view);
-    if (view->layer_surface->current.keyboard_interactive !=
-        ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE) {
+    /* Only EXCLUSIVE surfaces (launcher, rename/property cards) take the
+     * keyboard on map. ON_DEMAND surfaces (the desktop) wait for a click so
+     * the session still starts with the terminal focused. */
+    if (view->layer_surface->current.keyboard_interactive ==
+        ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE) {
         view_clear_focus(view->server);
         focus_surface(view->server, view->layer_surface->surface);
     }
@@ -1867,7 +1870,12 @@ static void focus_surface(struct server *server, struct wlr_surface *surface) {
     }
     server->focused = surface;
     if (surface != NULL) {
-        wlr_seat_keyboard_notify_enter(server->seat, surface, NULL, 0, NULL);
+        /* Send the live modifier state with the enter; otherwise clients only
+         * learn about modifiers on the next modifier key press and the first
+         * Ctrl/Shift click or keystroke sees a stale state. */
+        struct wlr_keyboard_modifiers *mods =
+            server->keyboard != NULL ? &server->keyboard->modifiers : NULL;
+        wlr_seat_keyboard_notify_enter(server->seat, surface, NULL, 0, mods);
     } else {
         wlr_seat_keyboard_notify_clear_focus(server->seat);
     }
@@ -2223,6 +2231,19 @@ static void cursor_button(struct wl_listener *listener, void *data) {
     }
     if (surface != NULL) {
         wlr_seat_pointer_notify_motion(server->seat, event->time_msec, sx, sy);
+        if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
+            struct wlr_layer_surface_v1 *layer =
+                wlr_layer_surface_v1_try_from_wlr_surface(surface);
+            if (layer != NULL &&
+                layer->current.keyboard_interactive ==
+                    ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND) {
+                /* Desktop-style keyboard focus follows the click; doing this
+                 * before notify_button lets the client see modifiers (Ctrl)
+                 * on the same click. */
+                view_clear_focus(server);
+                focus_surface(server, surface);
+            }
+        }
         wlr_seat_pointer_notify_button(server->seat, event->time_msec,
                                        event->button, event->state);
         if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
@@ -2397,7 +2418,13 @@ static void keyboard_key(struct wl_listener *listener, void *data) {
 static void keyboard_modifiers(struct wl_listener *listener, void *data) {
     struct server *server =
         wl_container_of(listener, server, keyboard_modifiers);
-    wlr_seat_keyboard_notify_modifiers(server->seat, data);
+    (void)data;
+    /* The wlroots signal carries no payload; use the live keyboard state
+     * (passing `data` misinterpreted the keyboard pointer as modifiers). */
+    if (server->keyboard != NULL) {
+        wlr_seat_keyboard_notify_modifiers(server->seat,
+                                           &server->keyboard->modifiers);
+    }
 }
 
 /* Drop our key/modifier listeners and detach the seat keyboard. Called before a
@@ -2445,8 +2472,9 @@ static void new_virtual_keyboard(struct wl_listener *listener, void *data) {
     server->keyboard_listening = true;
     wlr_seat_set_keyboard(server->seat, &keyboard->keyboard);
     if (server->focused != NULL) {
-        wlr_seat_keyboard_notify_enter(server->seat, server->focused,
-                                       NULL, 0, NULL);
+        wlr_seat_keyboard_notify_enter(
+            server->seat, server->focused, NULL, 0,
+            &server->keyboard->modifiers);
     }
     wlr_log(WLR_INFO, "virtual keyboard attached");
 }
