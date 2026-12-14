@@ -48,6 +48,9 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.30.0 — retro purple/black/green logo + Start orb; Windows 7-style Start
+  menu in a shared module hosted by the panel; hacker theme across panel,
+  menus, titlebars, Settings and wallpaper; shared `reich_apps` scanning.
 - 0.29.0 — **native display bridge** (`display/`): screencopy frames over
   loopback TCP, virtual pointer/keyboard input, per-viewer outbox,
   damage-driven capture; reichdesk starts/stops it and no longer runs wayvnc.

@@ -11,11 +11,11 @@ void ui_config_defaults(struct ui_config *cfg) {
     cfg->font_size = 12.0;
     cfg->panel_height = 30;
     snprintf(cfg->panel_position, sizeof(cfg->panel_position), "top");
-    snprintf(cfg->panel_bg, sizeof(cfg->panel_bg), "#101720");
-    snprintf(cfg->panel_fg, sizeof(cfg->panel_fg), "#d7dde5");
-    snprintf(cfg->panel_accent, sizeof(cfg->panel_accent), "#1793d1");
-    snprintf(cfg->wall_top, sizeof(cfg->wall_top), "#0b1620");
-    snprintf(cfg->wall_bottom, sizeof(cfg->wall_bottom), "#1b2730");
+    snprintf(cfg->panel_bg, sizeof(cfg->panel_bg), "#08040f");
+    snprintf(cfg->panel_fg, sizeof(cfg->panel_fg), "#c9ffdd");
+    snprintf(cfg->panel_accent, sizeof(cfg->panel_accent), "#7b2cbf");
+    snprintf(cfg->wall_top, sizeof(cfg->wall_top), "#0b0418");
+    snprintf(cfg->wall_bottom, sizeof(cfg->wall_bottom), "#020104");
 }
 
 void ui_config_path(char *out, size_t size) {

@@ -3,16 +3,14 @@
 
 Scans .desktop files, filters as you type, Enter launches, Esc closes.
 """
-import glob
 import os
-import shlex
 import subprocess
-
 import sys
 
 sys.path.insert(0, "/usr/local/lib/reichdesk")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "lib"))
+import reich_apps
 import reich_ui
 
 import gi
@@ -22,64 +20,21 @@ gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Gdk, Gtk, Gtk4LayerShell as LayerShell
 
 CSS = """
-window { background-color: rgba(4, 7, 10, 0.82); }
+window { background-color: rgba(2, 1, 4, 0.82); }
 .card {
-    background-color: #101720; border: 1px solid #223040; border-radius: 14px;
+    background-color: #08040f; border: 1px solid #3b1d5c; border-radius: 14px;
     padding: 14px;
 }
 entry {
-    background-color: #0b1118; border: 1px solid #223040; border-radius: 8px;
-    color: #d7dde5; font-size: 15px; padding: 8px;
+    background-color: #0d0618; border: 1px solid #3b1d5c; border-radius: 8px;
+    color: #c9ffdd; font-size: 15px; padding: 8px;
 }
 list { background: transparent; }
 row { padding: 7px 10px; border-radius: 6px; }
-row:selected { background-color: #1793d1; color: #04121c; }
-label { color: #d7dde5; font-family: __FONT__; font-size: __SIZE__px; }
-label.dim { color: #7b8794; font-size: 11px; }
+row:selected { background-color: #7b2cbf; color: #ffffff; }
+label { color: #c9ffdd; font-family: __FONT__; font-size: __SIZE__px; }
+label.dim { color: #7f9b8c; font-size: 11px; }
 """
-
-
-def apps():
-    out = []
-    seen = set()
-    for d in ("/usr/share/applications", os.path.expanduser("~/.local/share/applications")):
-        for path in glob.glob(os.path.join(d, "*.desktop")):
-            try:
-                name = exec_line = None
-                no_display = hidden = terminal = False
-                in_entry = False
-                for line in open(path, encoding="utf-8", errors="replace"):
-                    line = line.strip()
-                    if line.startswith("["):
-                        in_entry = line == "[Desktop Entry]"
-                        continue
-                    if not in_entry or "=" not in line:
-                        continue
-                    k, v = line.split("=", 1)
-                    if k == "Name" and not name:
-                        name = v
-                    elif k == "Exec" and not exec_line:
-                        exec_line = v
-                    elif k == "NoDisplay":
-                        no_display = v.lower() == "true"
-                    elif k == "Hidden":
-                        hidden = v.lower() == "true"
-                    elif k == "Terminal":
-                        terminal = v.lower() == "true"
-                if not name or not exec_line or no_display or hidden or name in seen:
-                    continue
-                seen.add(name)
-                out.append((name, exec_line, terminal))
-            except OSError:
-                continue
-    out.sort(key=lambda x: x[0].lower())
-    return out
-
-
-def clean_exec(cmd):
-    for token in ("%u", "%U", "%f", "%F", "%i", "%c", "%k"):
-        cmd = cmd.replace(token, "")
-    return shlex.split(cmd)
 
 
 class Launcher(Gtk.Window):
@@ -129,7 +84,7 @@ class Launcher(Gtk.Window):
         hint.add_css_class("dim")
         card.append(hint)
 
-        self.all = apps()
+        self.all = reich_apps.scan()
         self.rows = []
         self.refill()
 
@@ -154,14 +109,18 @@ class Launcher(Gtk.Window):
             self.list.remove(child)
             child = nxt
         self.rows = []
-        for name, cmd, terminal in self.all:
-            if q and q not in name.lower():
+        for entry in self.all:
+            if q and q not in entry["name"].lower():
                 continue
             row = Gtk.ListBoxRow()
-            lab = Gtk.Label(label=name, xalign=0)
-            row.set_child(lab)
-            row.cmd = cmd
-            row.terminal = terminal
+            row.entry = entry
+            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            icon = Gtk.Image.new_from_icon_name(entry["icon"])
+            icon.set_pixel_size(18)
+            box.append(icon)
+            lab = Gtk.Label(label=entry["name"], xalign=0)
+            box.append(lab)
+            row.set_child(box)
             self.list.append(row)
             self.rows.append(row)
             if len(self.rows) >= 80:
@@ -190,19 +149,9 @@ class Launcher(Gtk.Window):
         return False
 
     def activate(self, listbox, row):
-        cmd = getattr(row, "cmd", None)
-        if not cmd:
-            return
-        try:
-            argv = clean_exec(cmd)
-            if not argv:
-                return
-            if getattr(row, "terminal", False):
-                argv = ["foot", "-e"] + argv
-            subprocess.Popen(argv, start_new_session=True)
-        except Exception:
-            pass
-        self.get_application().quit()
+        entry = getattr(row, "entry", None)
+        if entry is not None and reich_apps.launch(entry):
+            self.get_application().quit()
 
 
 class App(Gtk.Application):

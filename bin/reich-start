@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""reich-start — standalone wrapper for the shared Start menu widget.
+
+The panel hosts the same `reich_start_menu.StartMenu` directly; this wrapper is
+for testing the menu outside the panel.
+"""
+import os
+import sys
+
+sys.path.insert(0, "/usr/local/lib/reichdesk")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "lib"))
+import reich_start_menu
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gio, Gtk
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.reicharch.Start",
+                         flags=Gio.ApplicationFlags.NON_UNIQUE)
+
+    def do_activate(self):
+        self.menu = reich_start_menu.StartMenu(self, app=self,
+                                               on_hide=self.quit)
+        self.menu.show()
+
+
+if __name__ == "__main__":
+    App().run(None)

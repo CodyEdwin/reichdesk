@@ -1,5 +1,24 @@
 # Changelog — reichdesk
 
+## 0.30.0 — 2026-12-14
+
+- **ReichArch identity**: retro purple/black/green logo (`assets/logo`), used
+  as the Start orb, Start-menu avatar and the Android launcher icon.
+- **Windows 7-style Start menu** (`lib/reich_start_menu.py`): orb in the panel,
+  program list with search, Places column, power menu. Hosted by the panel
+  process (created once, hidden/shown); the separate process was unreliable.
+  The panel's brand label and the Apps button are gone.
+- **Hacker theme**: black `#08040f`, purple `#7b2cbf` and phosphor green
+  `#3ddc84` across panel, taskbar, menus, notifications, titlebars, launcher
+  and Settings; wallpaper adds a purple glow, scanlines and a green horizon.
+  Settings uses dark mode and overrides the libadwaita accent.
+- `lib/reich_apps.py` now owns .desktop scanning/launching for both
+  `reich-launch` and the Start menu.
+- Verified: orb opens/close the menu (click-outside), launcher/workspace and
+  typing still work, frame capture remains healthy.
+- Limits: Wayland clients that draw client-side decorations (foot) keep their
+  own titlebar; Places icons come from the system icon theme.
+
 ## 0.29.0 — 2026-12-14
 
 - **Native display bridge** (`display/reich-display`), replacing wayvnc/RFB for

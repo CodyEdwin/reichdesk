@@ -76,7 +76,7 @@ label { color: %(fg)s; font-family: %(font)s; font-size: %(size)dpx; }
     border: 1px dashed %(accent)s;
 }
 .desktop-menu {
-    background-color: %(bg)s; border: 1px solid #223040;
+    background-color: %(bg)s; border: 1px solid #3b1d5c;
     border-radius: 8px; padding: 6px;
 }
 .desktop-menu button {
@@ -86,34 +86,34 @@ label { color: %(fg)s; font-family: %(font)s; font-size: %(size)dpx; }
 }
 .desktop-menu button:hover { background-color: rgba(23, 147, 209, 0.25); }
 .properties-card {
-    background-color: %(bg)s; border: 1px solid #223040;
+    background-color: %(bg)s; border: 1px solid #3b1d5c;
     border-radius: 8px; padding: 12px;
 }
-.properties-card label.key { color: #7b8794; font-size: %(small)dpx; }
+.properties-card label.key { color: #7f9b8c; font-size: %(small)dpx; }
 .properties-card label.value { color: %(fg)s; }
 .properties-card button {
-    background: #16222e; border: 1px solid #2b3a4a; border-radius: 4px;
+    background: #140a24; border: 1px solid #3b1d5c; border-radius: 4px;
     color: %(fg)s; font-family: %(font)s; font-size: %(menu_size)dpx;
     padding: 4px 10px;
 }
 .properties-card button:hover { background-color: rgba(23, 147, 209, 0.25); }
 .rename-card {
-    background-color: %(bg)s; border: 1px solid #223040;
+    background-color: %(bg)s; border: 1px solid #3b1d5c;
     border-radius: 8px; padding: 10px;
 }
 .rename-card entry {
-    background-color: #0b1218; color: %(fg)s;
-    border: 1px solid #2b3a4a; border-radius: 4px;
+    background-color: #08040f; color: %(fg)s;
+    border: 1px solid #3b1d5c; border-radius: 4px;
     font-family: %(font)s; font-size: %(size)dpx; padding: 4px 6px;
 }
 .rename-card entry:focus { border-color: %(accent)s; }
 .rename-card button {
-    background: #16222e; border: 1px solid #2b3a4a; border-radius: 4px;
+    background: #140a24; border: 1px solid #3b1d5c; border-radius: 4px;
     color: %(fg)s; font-family: %(font)s; font-size: %(menu_size)dpx;
     padding: 4px 10px;
 }
 .rename-card button:hover { background-color: rgba(23, 147, 209, 0.25); }
-.rename-card button.suggested { background-color: %(accent)s; color: #04121c; }
+.rename-card button.suggested { background-color: %(accent)s; color: #ffffff; }
 .rename-error { color: #e06a5a; font-size: %(small)dpx; }
 """ % {"fg": cfg["panel_fg"], "font": reich_ui.font_css(cfg),
        "bg": cfg["panel_bg"], "accent": cfg["panel_accent"],

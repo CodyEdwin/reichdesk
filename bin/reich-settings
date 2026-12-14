@@ -264,9 +264,31 @@ class Settings(Gtk.ApplicationWindow):
         return box
 
     def apply_css(self):
-        css = ('window, label, button, entry, spinbutton { font-family: %s; '
-               'font-size: %dpx; }' % (reich_ui.font_css(self.ui),
-                                       self.ui["font_size"]))
+        settings = Gtk.Settings.get_default()
+        if settings is not None:
+            settings.set_property("gtk-application-prefer-dark-theme", True)
+        css = ('@define-color accent_bg_color #7b2cbf;'
+               '@define-color accent_color #c9ffdd;'
+               '@define-color accent_fg_color #ffffff;'
+               '@define-color theme_selected_bg_color #7b2cbf;'
+               '@define-color theme_selected_fg_color #ffffff;'
+               'window, label, button, entry, spinbutton { font-family: %s; '
+               'font-size: %dpx; }'
+               'window { background-color: #08040f; color: #c9ffdd; }'
+               'headerbar, .titlebar { background-color: #0d0618; color: #c9ffdd; }'
+               'button { background-color: #140a24; color: #c9ffdd;'
+               ' border: 1px solid #3b1d5c; }'
+               'button:hover { background-color: #1a0b2e; color: #7cffb2; }'
+               'button.suggested-action { background-color: #7b2cbf;'
+               ' color: #ffffff; }'
+               'entry, spinbutton { background-color: #0d0618; color: #c9ffdd;'
+               ' border: 1px solid #3b1d5c; }'
+               'stackswitcher button:checked { background-color: #7b2cbf;'
+               ' color: #ffffff; }'
+               'dropdown, popover, popover contents { background-color: #0d0618;'
+               ' color: #c9ffdd; }'
+               'label.dim-label { color: #7f9b8c; }'
+               % (reich_ui.font_css(self.ui), self.ui["font_size"]))
         self.provider.load_from_data(css.encode())
 
     def shortcuts_page(self):

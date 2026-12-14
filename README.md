@@ -40,6 +40,14 @@ events back; there is no RFB/VNC encoding in the path.
   drag-to-folder, rubber-band selection, Ctrl+click, Ctrl+A, Shift+arrow
   rectangular range selection, Space/Enter/Delete/F2/Escape, rename and
   properties cards.
+- **Start orb + Start menu**: the retro ReichArch logo sits at the far left of
+  the panel and opens a Windows 7-style menu (programs + search, Places,
+  power). The menu is a shared module (`lib/reich_start_menu.py`) hosted by the
+  panel; no separate process.
+- **Hacker theme**: black `#08040f`, purple `#7b2cbf`, phosphor green
+  `#3ddc84` across the panel, taskbar, menus, notifications, X11 titlebars,
+  launcher, Start menu and Settings; the wallpaper adds a purple glow,
+  scanlines and a green horizon. The logo lives in `assets/logo/`.
 - The ReichArch Android app has a native **Java viewer** (`DesktopActivity`,
   `NativeDesktopView`/`NativeDesktopClient`); frames are copied into one
   ARGB_8888 bitmap with the BGRA/RGBA swap done by a colour matrix at draw

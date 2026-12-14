@@ -72,7 +72,7 @@ static void draw_buttons(cairo_t *cr, int width) {
     const double max_x = close_x - DECOR_BUTTON_WIDTH;
     const double min_x = max_x - DECOR_BUTTON_WIDTH;
 
-    cairo_set_source_rgb(cr, 0.81, 0.85, 0.89);
+    cairo_set_source_rgb(cr, 0.55, 0.95, 0.70);
     cairo_set_line_width(cr, 1.3);
 
     cairo_move_to(cr, min_x - 5, cy);
@@ -111,13 +111,13 @@ static void decor_render(struct decor *decor) {
     cairo_t *cr = cairo_create(surface);
 
     if (decor->focused) {
-        cairo_set_source_rgb(cr, 0.10, 0.21, 0.29);
+        cairo_set_source_rgb(cr, 0.09, 0.035, 0.16);
     } else {
-        cairo_set_source_rgb(cr, 0.08, 0.12, 0.16);
+        cairo_set_source_rgb(cr, 0.025, 0.015, 0.04);
     }
     cairo_paint(cr);
 
-    cairo_set_source_rgb(cr, 0.16, 0.26, 0.34);
+    cairo_set_source_rgb(cr, 0.30, 0.12, 0.50);
     cairo_rectangle(cr, 0, DECOR_HEIGHT - 1, width, 1);
     cairo_fill(cr);
 
@@ -125,9 +125,9 @@ static void decor_render(struct decor *decor) {
                            CAIRO_FONT_WEIGHT_NORMAL);
     cairo_set_font_size(cr, default_size);
     if (decor->focused) {
-        cairo_set_source_rgb(cr, 0.88, 0.92, 0.96);
+        cairo_set_source_rgb(cr, 0.79, 1.0, 0.87);
     } else {
-        cairo_set_source_rgb(cr, 0.56, 0.62, 0.69);
+        cairo_set_source_rgb(cr, 0.40, 0.53, 0.45);
     }
     cairo_save(cr);
     cairo_rectangle(cr, TITLE_PAD, 0,

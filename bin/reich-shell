@@ -17,6 +17,7 @@ import time
 sys.path.insert(0, "/usr/local/lib/reichdesk")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "lib"))
+import reich_start_menu
 import reich_ui
 import reich_tray
 
@@ -528,6 +529,7 @@ class Shell(Gtk.Window):
             if mon is not None:
                 width = mon.get_geometry().width
         self.ui = reich_ui.load()
+        self.start_menu = reich_start_menu.StartMenu(self)
         self.panel_bottom = self.ui["panel_position"] == "bottom"
         self.width = width
         height = self.ui["panel_height"]
@@ -552,9 +554,18 @@ class Shell(Gtk.Window):
         self.panel_box = box
         self.set_child(box)
 
-        brand = Gtk.Label(label="ReichArch")
-        brand.set_margin_end(8)
-        box.append(brand)
+        start = Gtk.Button()
+        start.add_css_class("start")
+        start.set_tooltip_text("Start")
+        orb_path = "/usr/share/pixmaps/reicharch-orb.png"
+        if os.path.exists(orb_path):
+            orb = Gtk.Image.new_from_file(orb_path)
+            orb.set_pixel_size(24)
+            start.set_child(orb)
+        else:
+            start.set_label("R")
+        start.connect("clicked", lambda *_: self.start_menu.toggle())
+        box.append(start)
 
         self.wsbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.wsbox.set_valign(Gtk.Align.CENTER)
@@ -605,12 +616,6 @@ class Shell(Gtk.Window):
         self.batt.add_css_class("batt")
         self.batt.set_margin_start(10)
         box.append(self.batt)
-
-        apps = Gtk.Button(label="Apps")
-        apps.add_css_class("apps")
-        apps.set_margin_start(10)
-        apps.connect("clicked", lambda *_: subprocess.Popen(["reich-launch"]))
-        box.append(apps)
 
         self.desktop_btn = Gtk.Button(label="▭")
         self.desktop_btn.add_css_class("apps")
