@@ -61,6 +61,7 @@
 #include "config.h"
 #include "decor.h"
 #include "switcher.h"
+#include "textinput.h"
 #include "windowmenu.h"
 #include <wlr/util/log.h>
 
@@ -115,6 +116,7 @@ struct server {
     struct wlr_xwayland *xwayland;
     struct wlr_seat *seat;
     struct wlr_keyboard *keyboard;
+    struct textinput *textinput;
     bool keyboard_listening;
     struct wlr_cursor *cursor;
     struct wlr_surface *focused;
@@ -2313,6 +2315,7 @@ static void focus_surface(struct server *server, struct wlr_surface *surface) {
         return;
     }
     server->focused = surface;
+    textinput_set_focus(server->textinput, surface);
     if (surface != NULL) {
         /* Send the live modifier state with the enter; otherwise clients only
          * learn about modifiers on the next modifier key press and the first
@@ -3559,6 +3562,7 @@ int main(int argc, char **argv) {
     server.seat = wlr_seat_create(server.display, "seat0");
     wlr_seat_set_capabilities(server.seat,
         WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
+    server.textinput = textinput_create(server.display, server.seat);
     server.cursor = wlr_cursor_create();
     wlr_cursor_attach_output_layout(server.cursor, server.output_layout);
     server.xcursor_manager = wlr_xcursor_manager_create("Adwaita", 24);
@@ -3659,6 +3663,7 @@ int main(int argc, char **argv) {
     wl_display_run(server.display);
 
     wl_display_destroy_clients(server.display);
+    textinput_destroy(server.textinput);
     wl_display_destroy(server.display);
     return 0;
 }

@@ -1,5 +1,23 @@
 # Changelog — reichdesk
 
+## 0.32.1 — 2026-12-15
+
+- **Text input / IME in reich-comp**: new `compositor/textinput.c` exposes
+  `zwp_text_input_manager_v3` and `zwp_input_method_manager_v2`, sends
+  enter/leave with keyboard focus, and bridges the focused field's surrounding
+  text, content type and change cause to the active input method. Client
+  commits go through `wlr_text_input_v3_send_preedit/commit/delete` + `done`.
+- **reich-display is the input method** (`display/textinput.c`): binds
+  `zwp_input_method_manager_v2`, tracks the `done()` serial, and adds bridge
+  messages **9** (UTF-8 text, 12 bytes per message) and **10** (delete
+  surrounding text). With a text-input-v3 field focused they commit arbitrary
+  UTF-8 through the IME; otherwise they fall back to US keycodes/Backspace.
+- Vendored `display/protocol/input-method-unstable-v2.xml` (not present in
+  wayland-protocols 1.50).
+- Verified with a GTK4 `Gtk.Entry` under reich-comp: `Hello, `,
+  `héllo wörld ✓` and delete reached the entry exactly (changed signals match),
+  no protocol errors. X11/no-text-input clients still use the keycode path.
+
 ## 0.32.0 — 2026-12-14
 
 - **Start menu rewritten in C** (`startmenu/reich-start.c`, GTK4 +

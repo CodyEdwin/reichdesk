@@ -48,6 +48,9 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.32.1 — text-input-v3 + input-method-v2 in reich-comp, reich-display acts
+  as the IME (bridge types 9/10: UTF-8 commit/delete, keycode fallback);
+  verified with GTK4 entry including non-ASCII.
 - 0.32.0 — Start menu rewritten in C (startmenu/reich-start.c, resident
   socket-driven GTK4 layer-shell daemon; Python panel sends toggle); ~15 ms
   steady-state open, same behavior/look.

@@ -22,6 +22,12 @@
  *     type 7 output   a=width, b=height: ask the compositor to resize the
  *                     headless output (matches the viewer surface)
  *     type 8 overlay  a=1 composite the cursor into frames / a=0 no cursor
+ *     type 9 text     a=UTF-8 byte length (1..12), b/c/d = the bytes packed
+ *                     big-endian (first byte in the top 8 bits of b). Committed
+ *                     through text-input-v3 when a field is focused, otherwise
+ *                     synthesised as US-layout keycodes; longer strings repeat.
+ *     type 10 delete  a=count before cursor, b=count after. Uses text-input-v3
+ *                     when active, otherwise sends that many Backspace keys.
  */
 
 #ifndef REICH_DISPLAY_H
@@ -33,6 +39,7 @@
 #include <wayland-client.h>
 
 #include "wlr-screencopy-unstable-v1-client-protocol.h"
+#include "input-method-unstable-v2-client-protocol.h"
 #include "wlr-virtual-pointer-unstable-v1-client-protocol.h"
 #include "virtual-keyboard-unstable-v1-client-protocol.h"
 
@@ -83,6 +90,10 @@ struct server {
 	struct zwp_virtual_keyboard_manager_v1 *keyboard_manager;
 	struct zwlr_virtual_pointer_v1 *pointer;
 	struct zwp_virtual_keyboard_v1 *keyboard;
+	struct zwp_input_method_manager_v2 *input_method_manager;
+	struct zwp_input_method_v2 *input_method;
+	bool text_input_active;
+	uint32_t text_input_serial;
 	uint32_t mod_mask;
 	int keymap_fd;
 	void *keymap_map;
@@ -143,6 +154,14 @@ void input_axis(struct server *s, uint32_t axis, int32_t pixels,
 void input_key(struct server *s, uint32_t keycode, bool pressed);
 void input_modifiers(struct server *s, uint32_t mask);
 void input_char(struct server *s, uint32_t cp);
+void input_text(struct server *s, const char *text);
 void input_cleanup(struct server *s);
+
+/* textinput.c */
+void textinput_create_devices(struct server *s);
+bool textinput_active(struct server *s);
+void textinput_commit(struct server *s, const char *text);
+void textinput_delete(struct server *s, uint32_t before, uint32_t after);
+void textinput_cleanup(struct server *s);
 
 #endif

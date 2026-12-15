@@ -60,9 +60,10 @@ class Bridge:
             raise ValueError("frame size changed")
         return self._read(width * 4 * height)
 
-    def send(self, kind, a=0, b=0, c=0):
+    def send(self, kind, a=0, b=0, c=0, d=0):
         self.sock.sendall(struct.pack("!5I", kind, a & 0xFFFFFFFF,
-                                      b & 0xFFFFFFFF, c & 0xFFFFFFFF, 0))
+                                      b & 0xFFFFFFFF, c & 0xFFFFFFFF,
+                                      d & 0xFFFFFFFF))
 
     def motion(self, x, y):
         self.send(1, x, y)

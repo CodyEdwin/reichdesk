@@ -177,6 +177,61 @@ void input_char(struct server *s, uint32_t cp) {
 	}
 }
 
+/* Fallback for clients without text-input-v3: decode UTF-8 and synthesise
+ * keycodes. Anything outside the US layout is skipped by char_to_key. */
+static int utf8_decode(const unsigned char *p, uint32_t *cp) {
+	if (p[0] < 0x80) {
+		*cp = p[0];
+		return 1;
+	}
+	if ((p[0] & 0xe0) == 0xc0 && (p[1] & 0xc0) == 0x80) {
+		*cp = ((uint32_t)(p[0] & 0x1f) << 6) | (uint32_t)(p[1] & 0x3f);
+		return 2;
+	}
+	if ((p[0] & 0xf0) == 0xe0 && (p[1] & 0xc0) == 0x80 &&
+	    (p[2] & 0xc0) == 0x80) {
+		*cp = ((uint32_t)(p[0] & 0x0f) << 12) |
+		      ((uint32_t)(p[1] & 0x3f) << 6) |
+		      (uint32_t)(p[2] & 0x3f);
+		return 3;
+	}
+	if ((p[0] & 0xf8) == 0xf0 && (p[1] & 0xc0) == 0x80 &&
+	    (p[2] & 0xc0) == 0x80 && (p[3] & 0xc0) == 0x80) {
+		*cp = ((uint32_t)(p[0] & 0x07) << 18) |
+		      ((uint32_t)(p[1] & 0x3f) << 12) |
+		      ((uint32_t)(p[2] & 0x3f) << 6) |
+		      (uint32_t)(p[3] & 0x3f);
+		return 4;
+	}
+	*cp = 0xfffd;
+	return 1;
+}
+
+void input_text(struct server *s, const char *text) {
+	const unsigned char *p = (const unsigned char *)text;
+	while (*p != '\0') {
+		uint32_t cp;
+		int n = utf8_decode(p, &cp);
+		if (cp == '\n' || cp == '\r') {
+			input_key(s, KEY_ENTER, true);
+			input_key(s, KEY_ENTER, false);
+		} else if (cp != 0xfffd) {
+			input_char(s, cp);
+		}
+		p += n;
+	}
+}
+
+/* Wire type 9/10: a=UTF-8 length, b/c/d = up to 12 bytes big-endian. */
+static void unpack_text(const uint32_t msg[5], char out[13]) {
+	uint32_t words[3] = {msg[2], msg[3], msg[4]};
+	uint32_t len = msg[1] > 12 ? 12 : msg[1];
+	for (uint32_t i = 0; i < 12; i++) {
+		out[i] = (char)((words[i / 4] >> (24 - 8 * (i % 4))) & 0xff);
+	}
+	out[len] = '\0';
+}
+
 void input_handle(struct server *s, const uint32_t msg[5]) {
 	switch (msg[0]) {
 	case 1:
@@ -210,6 +265,26 @@ void input_handle(struct server *s, const uint32_t msg[5]) {
 		break;
 	case 8:
 		s->overlay_cursor = msg[1] != 0;
+		break;
+	case 9: {
+		char text[13];
+		unpack_text(msg, text);
+		if (textinput_active(s)) {
+			textinput_commit(s, text);
+		} else {
+			input_text(s, text);
+		}
+		break;
+	}
+	case 10:
+		if (textinput_active(s)) {
+			textinput_delete(s, msg[1], msg[2]);
+		} else {
+			for (uint32_t i = 0; i < msg[1]; i++) {
+				input_key(s, KEY_BACKSPACE, true);
+				input_key(s, KEY_BACKSPACE, false);
+			}
+		}
 		break;
 	default:
 		break;

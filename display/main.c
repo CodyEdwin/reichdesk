@@ -55,6 +55,11 @@ static void registry_global(void *data, struct wl_registry *registry,
 		s->keyboard_manager = wl_registry_bind(
 			registry, name, &zwp_virtual_keyboard_manager_v1_interface,
 			1);
+	} else if (strcmp(interface,
+			  zwp_input_method_manager_v2_interface.name) == 0 &&
+		   s->input_method_manager == NULL) {
+		s->input_method_manager = wl_registry_bind(
+			registry, name, &zwp_input_method_manager_v2_interface, 1);
 	}
 }
 
@@ -253,13 +258,16 @@ int main(int argc, char **argv) {
 	}
 
 	input_create_devices(&s);
+	textinput_create_devices(&s);
 	if (wl_display_roundtrip(s.display) < 0) {
 		fprintf(stderr, "reich-display: setup roundtrip failed\n");
+		textinput_cleanup(&s);
 		input_cleanup(&s);
 		wl_display_disconnect(s.display);
 		return 1;
 	}
 	if (!net_open(&s)) {
+		textinput_cleanup(&s);
 		input_cleanup(&s);
 		wl_display_disconnect(s.display);
 		return 1;
@@ -271,6 +279,7 @@ int main(int argc, char **argv) {
 
 	capture_cleanup(&s);
 	net_close_all(&s);
+	textinput_cleanup(&s);
 	input_cleanup(&s);
 	if (s.display != NULL) {
 		wl_display_disconnect(s.display);
