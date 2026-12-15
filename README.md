@@ -56,8 +56,9 @@ events back; there is no RFB/VNC encoding in the path.
   time. Tapping the desktop tile opens the live session.
 - Input: touch drag = left drag, long press = right click, two-finger drag =
   scroll; Bluetooth/USB mouse hover/buttons/scroll with Android pointer capture
-  (the system arrow is hidden; the compositor's real cursor shape is shown);
-  hardware keycodes with explicit XKB modifier masks (Shift/Ctrl/Alt/Super).
+  (the system arrow is hidden while captured); hardware keycodes with explicit
+  XKB modifier masks (Shift/Ctrl/Alt/Super). The pointer is rendered by
+  reich-comp (theme/client cursor shapes, hotspots) into every frame.
 - Window management: drag to the top edge to maximize, left/right edges for
   half-screen, titlebar double-click to maximize/restore, resize arrows on
   server-decorated edges.
@@ -118,7 +119,8 @@ shipped session.
 1. ~~Viewer~~ — native raw-frame viewer shipped (reich-display + Java client).
 2. **Our compositor** — xdg-shell, layer-shell, screencopy, virtual input,
    XWayland, window management, xdg-popups and panel IPC done. Next:
-   server-side titlebars, text-input, tray/notifications, popup grabs; then flip
+   server-side titlebars, text-input/IME, compositor cursor — done; tray/
+   notifications, popup grabs; then flip
    the default from sway. File manager: pcmanfm (X11) via XWayland.
 3. ~~Our shell~~ — `reich-shell` panel, `reich-bg`, `reich-launch`.
 4. **Native surface** (long term): Android Surface + EGL backend for GPU

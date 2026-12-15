@@ -48,6 +48,10 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.32.2 — compositor-rendered cursor as a topmost scene node (theme + client
+  cursor surfaces, hotspots, all frames); verified via bridge screenshots.
+  Foot uses the server-side themed titlebar (xdg-decoration active); fixed
+  text-input enter ordering.
 - 0.32.1 — text-input-v3 + input-method-v2 in reich-comp, reich-display acts
   as the IME (bridge types 9/10: UTF-8 commit/delete, keycode fallback);
   verified with GTK4 entry including non-ASCII.
@@ -168,8 +172,9 @@ shell/                  reich-shell (layer-shell client) — phase 3
 1. ~~In-app viewer~~ — native raw-frame bridge and Java client shipped.
 2. `reich-comp`: wlroots scene compositor — xdg-shell, layer-shell,
    screencopy, xdg-output, virtual input, XWayland and window management are
-   done; text-input, tray/notifications and popup grabs remain before it becomes
-   the default. File manager: pcmanfm (X11 via XWayland).
+   done; compositor-rendered cursor and text-input/IME are done (0.32.1 /
+   0.32.2); tray/notifications and popup grabs remain before it becomes the
+   default. File manager: pcmanfm (X11 via XWayland).
 3. ~~`reich-shell`: panel/launcher/workspaces on `wlr-layer-shell`.~~
 4. Native Android surface backend, if feasible without display conflicts.
 

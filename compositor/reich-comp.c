@@ -59,6 +59,7 @@
 #include <wlr/xwayland.h>
 
 #include "config.h"
+#include "cursor.h"
 #include "decor.h"
 #include "switcher.h"
 #include "textinput.h"
@@ -188,6 +189,7 @@ struct server {
     struct wl_listener cursor_axis;
     struct wl_listener cursor_frame;
     struct wlr_xcursor_manager *xcursor_manager;
+    struct cursor_render *cursor_render;
     struct wl_listener seat_request_cursor;
     struct wl_listener seat_request_start_drag;
     struct wl_listener seat_start_drag;
@@ -1165,6 +1167,7 @@ static void set_output_size(struct server *s, int w, int h) {
         if (s->cursor->y >= output_h) {
             wlr_cursor_warp(s->cursor, NULL, s->cursor->x, output_h - 1);
         }
+        cursor_render_move(s->cursor_render, s->cursor->x, s->cursor->y);
     }
     if (s->output != NULL) {
         wlr_output_schedule_frame(s->output);
@@ -2315,7 +2318,6 @@ static void focus_surface(struct server *server, struct wlr_surface *surface) {
         return;
     }
     server->focused = surface;
-    textinput_set_focus(server->textinput, surface);
     if (surface != NULL) {
         /* Send the live modifier state with the enter; otherwise clients only
          * learn about modifiers on the next modifier key press and the first
@@ -2326,6 +2328,9 @@ static void focus_surface(struct server *server, struct wlr_surface *surface) {
     } else {
         wlr_seat_keyboard_notify_clear_focus(server->seat);
     }
+    /* text-input-v3 requires enter after the keyboard enter (foot warns
+     * otherwise), so report text-input focus only once the seat is updated. */
+    textinput_set_focus(server->textinput, surface);
 }
 
 static bool mod_active(struct server *server, const char *name) {
@@ -2387,20 +2392,26 @@ static void client_cursor_destroyed(struct wl_listener *listener, void *data);
  * server-side titlebar or resize edge. */
 static void cursor_restore(struct server *s) {
     s->wm_cursor = false;
+    if (s->cursor_render == NULL) {
+        return;
+    }
     if (s->client_cursor != NULL) {
-        wlr_cursor_set_surface(s->cursor, s->client_cursor,
-                               s->client_cursor_hx, s->client_cursor_hy);
-    } else if (s->xcursor_manager != NULL) {
-        wlr_cursor_set_xcursor(s->cursor, s->xcursor_manager, "left_ptr");
+        cursor_render_set_surface(s->cursor_render, s->client_cursor,
+                                  s->client_cursor_hx, s->client_cursor_hy,
+                                  s->cursor->x, s->cursor->y);
+    } else {
+        cursor_render_set_named(s->cursor_render, "left_ptr",
+                                s->cursor->x, s->cursor->y);
     }
 }
 
 static void cursor_wm(struct server *s, const char *name) {
-    if (s->xcursor_manager == NULL) {
+    if (s->cursor_render == NULL) {
         return;
     }
     s->wm_cursor = true;
-    wlr_cursor_set_xcursor(s->cursor, s->xcursor_manager, name);
+    cursor_render_set_named(s->cursor_render, name,
+                            s->cursor->x, s->cursor->y);
 }
 
 static void seat_request_cursor(struct wl_listener *listener, void *data) {
@@ -2728,6 +2739,8 @@ static void grab_motion(struct server *server) {
 }
 
 static void pointer_motion(struct server *server, uint32_t time_msec) {
+    cursor_render_move(server->cursor_render, server->cursor->x,
+                       server->cursor->y);
     if (server->grab.view != NULL && !server->grab_sticky &&
         server->pointer_buttons == 0) {
         /* Defensive: a grab whose button is no longer held would swallow all
@@ -3571,8 +3584,12 @@ int main(int argc, char **argv) {
     }
     if (server.xcursor_manager != NULL) {
         wlr_xcursor_manager_load(server.xcursor_manager, 1);
-        wlr_cursor_set_xcursor(server.cursor, server.xcursor_manager,
-                               "left_ptr");
+    }
+    server.cursor_render =
+        cursor_render_create(&server.scene->tree, server.xcursor_manager);
+    if (server.cursor_render != NULL) {
+        cursor_render_set_named(server.cursor_render, "left_ptr",
+                                server.cursor->x, server.cursor->y);
     }
     server.seat_request_cursor.notify = seat_request_cursor;
     wl_signal_add(&server.seat->events.request_set_cursor,
@@ -3663,6 +3680,7 @@ int main(int argc, char **argv) {
     wl_display_run(server.display);
 
     wl_display_destroy_clients(server.display);
+    cursor_render_destroy(server.cursor_render);
     textinput_destroy(server.textinput);
     wl_display_destroy(server.display);
     return 0;

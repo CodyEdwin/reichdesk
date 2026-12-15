@@ -1,5 +1,22 @@
 # Changelog — reichdesk
 
+## 0.32.2 — 2026-12-15
+
+- **Compositor-rendered pointer** (`compositor/cursor.c`): wlroots 0.20's
+  scene output does not composite software cursors, so reich-comp now draws
+  the cursor as the topmost scene node. Theme cursors come from the Xcursor
+  manager (left_ptr, resize arrows, fleur, pointer) and client cursors from
+  `wl_pointer.set_cursor` are rendered through `wlr_scene_surface` at their
+  hotspot; every screencopy frame includes it. Motion and warps update the
+  scene position, and the node is raised above menus on shape changes.
+- Verified on the native bridge: the arrow appears at the requested
+  coordinates (e.g. 500,250 / 1000,600) in the raw BGRA frame and moves with
+  pointer motion; titlebar resize/hover shapes come from the wm cursor path.
+- `xdg-decoration` server-side verified active for Wayland: foot uses the
+  themed cairo titlebar (mint buttons from decor.c) rather than its CSD.
+- text-input-v3 enter is now sent after the wl_keyboard enter, clearing foot's
+  "ime::enter() before keyboard_enter()" warning.
+
 ## 0.32.1 — 2026-12-15
 
 - **Text input / IME in reich-comp**: new `compositor/textinput.c` exposes

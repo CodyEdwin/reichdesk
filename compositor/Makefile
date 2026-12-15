@@ -43,9 +43,9 @@ build/xdg-output-unstable-v1-protocol.h: $(OUTPUT_XML) | build
 	wayland-scanner server-header $< $@
 	wayland-scanner private-code $< build/xdg-output-unstable-v1-protocol.c
 
-reich-comp: reich-comp.c config.c decor.c switcher.c textinput.c windowmenu.c \
-            config.h decor.h switcher.h textinput.h windowmenu.h $(GEN_H) $(GEN_C)
-	$(CC) $(CFLAGS) -o $@ reich-comp.c config.c decor.c switcher.c \
+reich-comp: reich-comp.c config.c cursor.c decor.c switcher.c textinput.c windowmenu.c \
+            config.h cursor.h decor.h switcher.h textinput.h windowmenu.h $(GEN_H) $(GEN_C)
+	$(CC) $(CFLAGS) -o $@ reich-comp.c config.c cursor.c decor.c switcher.c \
 	    textinput.c windowmenu.c $(GEN_C) $(LDLIBS)
 
 build/xdg-shell-client-protocol.h: $(XDG_XML) | build
