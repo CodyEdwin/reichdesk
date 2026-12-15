@@ -193,9 +193,11 @@ shell/                  reich-shell (layer-shell client) — phase 3
 ## Release
 
 Tag `vX.Y.Z`, keep `CHANGELOG.md` current, and sync the integration bits into
-`ReichArch` (app assets/Java). Version policy: increment the **patch** (0.27.x)
-for incremental work and fixes; increment the **minor** only when a milestone
-is reached. Never bump the major version.
+`ReichArch` (app assets/Java). Version policy follows the shared ReichArch
+SemVer profile (`../reichide/VERSIONING.md`): PATCH for fixes and internal
+work only; MINOR (reset PATCH to 0) for a new user-visible capability or
+milestone; MAJOR only for breaking changes or 1.0. Current history is at
+`0.32.x`; the next feature milestone is `0.33.0`.
 
 ## Font policy
 
