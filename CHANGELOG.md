@@ -1,5 +1,15 @@
 # Changelog — reichdesk
 
+## 0.32.3 — 2026-12-15
+
+- **Fix: desktop clicks/pointer focus blocked by the cursor node.** The
+  topmost cursor scene buffer became the node under the pointer in
+  `wlr_scene_node_at()`, so `surface_at()` returned NULL and no window or
+  layer surface received pointer focus or button events. Cursor buffers now
+  set `point_accepts_input` to reject input, so hit-testing falls through to
+  the surface underneath. Verified with a GTK4 button: bridge click at
+  700,330 fires `clicked`.
+
 ## 0.32.2 — 2026-12-15
 
 - **Compositor-rendered pointer** (`compositor/cursor.c`): wlroots 0.20's

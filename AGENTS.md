@@ -48,6 +48,8 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.32.3 — fix cursor scene nodes stealing pointer hit-testing
+  (`point_accepts_input` rejects input so clicks reach windows/panel).
 - 0.32.2 — compositor-rendered cursor as a topmost scene node (theme + client
   cursor surfaces, hotspots, all frames); verified via bridge screenshots.
   Foot uses the server-side themed titlebar (xdg-decoration active); fixed

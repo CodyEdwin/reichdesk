@@ -34,6 +34,17 @@ struct cursor_render {
 	bool client_listening;
 };
 
+/* The cursor node sits above every window; it must never be considered for
+ * pointer focus or window hit-testing, or clicks would land on the cursor
+ * image instead of the surface underneath it. */
+static bool cursor_reject_input(struct wlr_scene_buffer *buffer, double *sx,
+				double *sy) {
+	(void)buffer;
+	(void)sx;
+	(void)sy;
+	return false;
+}
+
 static void cursor_buffer_destroy(struct wlr_buffer *buffer) {
 	struct cursor_buffer *buf = (struct cursor_buffer *)buffer;
 	wlr_buffer_finish(buffer);
@@ -142,6 +153,9 @@ static void load_named(struct cursor_render *cr, const char *name) {
 	if (cr->buffer == NULL) {
 		cr->buffer =
 			wlr_scene_buffer_create(cr->tree, &buf->base);
+		if (cr->buffer != NULL) {
+			cr->buffer->point_accepts_input = cursor_reject_input;
+		}
 	}
 	if (cr->buffer != NULL) {
 		wlr_scene_buffer_set_buffer(cr->buffer, &buf->base);
@@ -223,6 +237,7 @@ void cursor_render_set_surface(struct cursor_render *cr,
 	}
 	cr->client = node;
 	cr->client_surface = surface;
+	node->buffer->point_accepts_input = cursor_reject_input;
 	cr->hotspot_x = (int)hotspot_x;
 	cr->hotspot_y = (int)hotspot_y;
 	cr->client_destroy.notify = client_surface_destroyed;
