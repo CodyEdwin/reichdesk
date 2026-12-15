@@ -12,6 +12,7 @@ DEFAULTS = {
     "font_size": 15,
     "panel_height": 40,
     "panel_position": "top",
+    "scroll_direction": "normal",
     "icon_size": 44,
     "panel_bg": "#08040f",
     "panel_fg": "#c9ffdd",
@@ -79,6 +80,9 @@ def load():
                 elif key == "panel_position":
                     if value in ("top", "bottom"):
                         cfg[key] = value
+                elif key == "scroll_direction":
+                    if value in ("normal", "natural"):
+                        cfg[key] = value
                 elif key in ("panel_bg", "panel_fg", "panel_accent",
                              "wall_top", "wall_bottom"):
                     cfg[key] = _clean_color(value, DEFAULTS[key])
@@ -96,6 +100,9 @@ def save(cfg):
         "font_size=%d" % int(cfg.get("font_size", 12)),
         "panel_height=%d" % int(cfg.get("panel_height", 30)),
         "panel_position=%s" % cfg.get("panel_position", "top"),
+        "scroll_direction=%s" % ("natural"
+                                 if cfg.get("scroll_direction") == "natural"
+                                 else "normal"),
         "icon_size=%d" % int(cfg.get("icon_size", 44)),
         "panel_bg=%s" % _clean_color(cfg.get("panel_bg"), DEFAULTS["panel_bg"]),
         "panel_fg=%s" % _clean_color(cfg.get("panel_fg"), DEFAULTS["panel_fg"]),

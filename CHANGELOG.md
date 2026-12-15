@@ -1,5 +1,21 @@
 # Changelog — reichdesk
 
+## 0.32.6 — 2026-12-15
+
+- **Configurable mouse-wheel scroll direction.** `reich-settings` has a new
+  **Input** tab with "Mouse wheel scroll direction" (Normal vs Natural/macOS).
+  The choice is stored as `scroll_direction=normal|natural` in
+  `~/.config/reichdesk/ui.conf`; default is **Normal**.
+- `reich-display` reads that key at startup and on SIGUSR1 (which
+  `reich-settings` Apply sends), and flips discrete mouse-wheel axis events
+  when Normal is selected (touch/two-finger continuous scrolling is untouched).
+  A small `settings.c` module isolates ui.conf parsing.
+- Verified with a GTK4 scroll probe: app wheel +1 notch reaches clients as
+  `-1` in Normal and `+1` in Natural after a live SIGUSR1 reload; config
+  load/save roundtrip tested (default normal, natural, invalid -> normal).
+- Settings UI screenshot shows the Input tab alongside Appearance/Shortcuts/
+  Autostart/About.
+
 ## 0.32.5 — 2026-12-15
 
 - **Minimize / maximize buttons on GTK CSD titlebars.** `sync_gtk_theme` now

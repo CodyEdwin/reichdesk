@@ -48,6 +48,9 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.32.6 — reich-settings Input tab + ui.conf scroll_direction normal|natural
+  (default normal); reich-display inverts discrete wheel axis unless natural,
+  reloads on SIGUSR1; GTK scroll probe verified signs both modes.
 - 0.32.5 — set dconf button-layout to minimize,maximize,close and GTK
   settings.ini gtk-decoration-layout (schema default was close-only); GTK CSD
   apps (pcmanfm, Firefox, Eclipse) get all three titlebar buttons; verified

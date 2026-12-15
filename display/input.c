@@ -21,6 +21,7 @@
 
 #include "display.h"
 #include "ipc.h"
+#include "settings.h"
 #include "util.h"
 
 static void pointer_frame(struct server *s) {
@@ -66,6 +67,13 @@ void input_axis(struct server *s, uint32_t axis, int32_t pixels,
 		int32_t discrete) {
 	if (s->pointer == NULL) {
 		return;
+	}
+	/* Mouse wheel direction is configurable in reich-settings
+	 * (ui.conf scroll_direction=normal|natural). Normal/inverted only
+	 * applies to discrete wheel events; touch drags stay direct. */
+	if (discrete != 0 && !settings_scroll_natural()) {
+		pixels = -pixels;
+		discrete = -discrete;
 	}
 	uint32_t wl_axis = axis == 1 ? WL_POINTER_AXIS_HORIZONTAL_SCROLL
 				     : WL_POINTER_AXIS_VERTICAL_SCROLL;

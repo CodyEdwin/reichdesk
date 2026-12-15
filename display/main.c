@@ -14,13 +14,20 @@
 #include <unistd.h>
 
 #include "display.h"
+#include "settings.h"
 #include "util.h"
 
 static volatile sig_atomic_t stop_requested;
+static volatile sig_atomic_t reload_requested;
 
 static void on_signal(int sig) {
 	(void)sig;
 	stop_requested = 1;
+}
+
+static void on_reload(int sig) {
+	(void)sig;
+	reload_requested = 1;
 }
 
 /* ------------------------------------------------------------------ */
@@ -80,6 +87,10 @@ static const struct wl_registry_listener registry_listener = {
 
 static int run(struct server *s) {
 	while (!stop_requested) {
+		if (reload_requested) {
+			reload_requested = 0;
+			settings_reload();
+		}
 		while (wl_display_prepare_read(s->display) != 0) {
 			if (wl_display_dispatch_pending(s->display) < 0) {
 				return -1;
@@ -234,7 +245,9 @@ int main(int argc, char **argv) {
 
 	signal(SIGINT, on_signal);
 	signal(SIGTERM, on_signal);
+	signal(SIGUSR1, on_reload);
 	signal(SIGPIPE, SIG_IGN);
+	settings_reload();
 
 	s.display = wl_display_connect(NULL);
 	if (s.display == NULL) {

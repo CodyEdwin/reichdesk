@@ -178,6 +178,7 @@ class Settings(Gtk.ApplicationWindow):
         header.set_title_widget(switcher)
 
         stack.add_titled(self.appearance_page(), "appearance", "Appearance")
+        stack.add_titled(self.input_page(), "input", "Input")
         stack.add_titled(self.shortcuts_page(), "shortcuts", "Shortcuts")
         stack.add_titled(self.autostart_page(), "autostart", "Autostart")
         stack.add_titled(self.about_page(), "about", "About")
@@ -261,6 +262,41 @@ class Settings(Gtk.ApplicationWindow):
         self.status = Gtk.Label(label="")
         self.status.set_xalign(0)
         box.append(self.status)
+        return box
+
+    def input_page(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.set_margin_top(18)
+        box.set_margin_bottom(12)
+        box.set_margin_start(18)
+        box.set_margin_end(18)
+
+        grid = Gtk.Grid()
+        grid.set_row_spacing(10)
+        grid.set_column_spacing(14)
+        self.scroll_direction = Gtk.DropDown.new_from_strings([
+            "Normal (wheel up scrolls up)",
+            "Natural (macOS/trackpad style)",
+        ])
+        self.scroll_direction.set_selected(
+            1 if self.ui.get("scroll_direction") == "natural" else 0)
+        field(grid, 0, "Mouse wheel scroll direction", self.scroll_direction)
+        box.append(grid)
+
+        note = Gtk.Label(
+            label="Normal: rolling the mouse wheel up scrolls the page up "
+                  "(Windows/Linux default). Natural: rolling the wheel up "
+                  "scrolls down (Apple macOS style). Applies immediately to "
+                  "mouse wheel scrolling in desktop apps; touch screen "
+                  "scrolling is unaffected.")
+        note.set_wrap(True)
+        note.set_xalign(0)
+        note.add_css_class("dim-label")
+        box.append(note)
+
+        self.input_status = Gtk.Label(label="")
+        self.input_status.set_xalign(0)
+        box.append(self.input_status)
         return box
 
     def apply_css(self):
@@ -415,6 +451,9 @@ class Settings(Gtk.ApplicationWindow):
             "icon_size": self.icon_size.get_value_as_int(),
             "panel_position": ("top" if self.panel_position.get_selected() == 0
                                else "bottom"),
+            "scroll_direction": ("natural"
+                                 if self.scroll_direction.get_selected() == 1
+                                 else "normal"),
             "panel_bg": self.panel_bg.get_text(),
             "panel_fg": self.panel_fg.get_text(),
             "panel_accent": self.panel_accent.get_text(),
@@ -430,7 +469,8 @@ class Settings(Gtk.ApplicationWindow):
                 ("/usr/local/bin/[r]eich-shell", "HUP"),
                 ("/usr/local/bin/[r]eich-bg", "HUP"),
                 ("/usr/local/bin/[r]eich-desktop", "HUP"),
-                ("/usr/local/bin/[r]eich-comp", "USR1")):
+                ("/usr/local/bin/[r]eich-comp", "USR1"),
+                ("/usr/local/bin/[r]eich-display", "USR1")):
             try:
                 subprocess.run(["pkill", "-%s" % sig, "-f", pattern],
                                stdout=subprocess.DEVNULL,
@@ -438,6 +478,8 @@ class Settings(Gtk.ApplicationWindow):
             except Exception:
                 pass
         self.notify("Applied.")
+        if hasattr(self, "input_status"):
+            self.input_status.set_text("Applied.")
 
 
 class App(Gtk.Application):
