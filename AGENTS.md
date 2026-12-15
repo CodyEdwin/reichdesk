@@ -48,6 +48,9 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.32.4 — honour X11 ConfigureRequest sizes (pre-map too) and treat X11
+  splash/menu/dock/notification window types as unmanaged (no titlebar);
+  fixes Eclipse's clipped workspace chooser and decorated splash.
 - 0.32.3 — fix cursor scene nodes stealing pointer hit-testing
   (`point_accepts_input` rejects input so clicks reach windows/panel).
 - 0.32.2 — compositor-rendered cursor as a topmost scene node (theme + client

@@ -1,5 +1,22 @@
 # Changelog — reichdesk
 
+## 0.32.4 — 2026-12-15
+
+- **X11 dialogs honour ConfigureRequest sizes** (including requests sent
+  before the surface maps). SWT/Eclipse creates its workspace chooser at a
+  200x200 placeholder, then sends a ConfigureRequest (1011x384) before mapping;
+  the old handler ignored it and clipped the dialog. The requested size is now
+  stored and used at map, and post-map requests are honored while keeping the
+  window centered in the workarea.
+- **Unmanaged X11 windows** (`_NET_WM_WINDOW_TYPE` desktop, dock, menu,
+  splash, dropdown/popup menu, tooltip, notification, combo, dnd) get no
+  titlebar, taskbar entry or WM reparenting; they stay at the client's
+  position/size. Fixes Eclipse's X11 splash screen showing a top bar and
+  marking it managed.
+- Verified: X11 Eclipse splash is borderless 452x302; X11 workspace chooser
+  maps 1011x410; native Wayland Eclipse launcher is 900x620 and its main IDE
+  window opens (Start button clicked via bridge).
+
 ## 0.32.3 — 2026-12-15
 
 - **Fix: desktop clicks/pointer focus blocked by the cursor node.** The

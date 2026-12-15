@@ -321,6 +321,7 @@ static uint32_t resize_edges_at(struct server *s, struct view *v);
 static void ipc_broadcast(struct server *server);
 static void view_set_fullscreen(struct view *v, bool on);
 static void xdg_apply_decoration(struct xdg_view *view);
+static bool x11_unmanaged(const struct wlr_xwayland_surface *xs);
 static void layer_view_configure(struct layer_view *view);
 static void view_identity(struct view *v, char *app, size_t app_size,
                           char *title, size_t title_size);
@@ -501,7 +502,7 @@ static void view_apply(struct view *v) {
         wlr_xwayland_surface_configure(xs, v->x, v->y, v->w, v->h);
         return;
     }
-    if (xs->override_redirect) {
+    if (x11_unmanaged(xs)) {
         wlr_scene_node_set_position(&xv->content->node, 0, 0);
         if (xv->decor != NULL) {
             wlr_scene_node_set_enabled(&decor_tree(xv->decor)->node, false);
@@ -1984,6 +1985,33 @@ static void server_new_layer_surface(struct wl_listener *listener, void *data) {
     wl_signal_add(&surface->events.destroy, &view->destroy);
 }
 
+/* Window types that a normal WM must not decorate, reparent or list as a
+ * taskbar window: X11 splash screens (Eclipse's startup splash), panels,
+ * menus, tooltips and notifications. They stay where the client put them. */
+static bool x11_unmanaged(const struct wlr_xwayland_surface *xs) {
+    if (xs->override_redirect) {
+        return true;
+    }
+    static const enum wlr_xwayland_net_wm_window_type types[] = {
+        WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DESKTOP,
+        WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DOCK,
+        WLR_XWAYLAND_NET_WM_WINDOW_TYPE_MENU,
+        WLR_XWAYLAND_NET_WM_WINDOW_TYPE_SPLASH,
+        WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DROPDOWN_MENU,
+        WLR_XWAYLAND_NET_WM_WINDOW_TYPE_POPUP_MENU,
+        WLR_XWAYLAND_NET_WM_WINDOW_TYPE_TOOLTIP,
+        WLR_XWAYLAND_NET_WM_WINDOW_TYPE_NOTIFICATION,
+        WLR_XWAYLAND_NET_WM_WINDOW_TYPE_COMBO,
+        WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DND,
+    };
+    for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
+        if (wlr_xwayland_surface_has_window_type(xs, types[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void x11_view_map(struct wl_listener *listener, void *data) {
     struct x11_view *view = wl_container_of(listener, view, map);
     struct wlr_xwayland_surface *xs = view->xsurface;
@@ -1993,7 +2021,7 @@ static void x11_view_map(struct wl_listener *listener, void *data) {
     v->surface = xs->surface;
     v->mapped = true;
     v->workspace = server->workspace;
-    if (xs->override_redirect) {
+    if (x11_unmanaged(xs)) {
         v->x = xs->x;
         v->y = xs->y;
         v->w = xs->width > 0 ? xs->width : 1;
@@ -2007,15 +2035,16 @@ static void x11_view_map(struct wl_listener *listener, void *data) {
             wlr_scene_node_set_enabled(&decor_tree(view->decor)->node, false);
         }
         wlr_scene_node_set_enabled(&v->tree->node, true);
-        wlr_log(WLR_INFO, "mapped x11 popup class=%s at %d,%d %dx%d",
+        wlr_log(WLR_INFO, "mapped x11 unmanaged class=%s at %d,%d %dx%d",
                 xs->class ? xs->class : "?", v->x, v->y, v->w, v->h);
         return;
     }
 
     struct wlr_box wa = workarea(server);
-    int w = xs->width > 0 ? xs->width : WINDOW_W;
+    int w = v->w > 0 ? v->w : (xs->width > 0 ? xs->width : WINDOW_W);
     int decor_h = view->decor != NULL ? DECOR_HEIGHT : 0;
-    int h = (xs->height > 0 ? xs->height : WINDOW_H) + decor_h;
+    int h = v->h > 0 ? v->h
+                     : (xs->height > 0 ? xs->height : WINDOW_H) + decor_h;
     if (w > wa.width) {
         w = wa.width;
     }
@@ -2109,14 +2138,73 @@ static void x11_view_request_configure(struct wl_listener *listener,
     struct x11_view *view = wl_container_of(listener, view, request_configure);
     struct wlr_xwayland_surface_configure_event *event = data;
     struct wlr_xwayland_surface *xs = view->xsurface;
-    if (xs->override_redirect) {
+    if (x11_unmanaged(xs)) {
         wlr_xwayland_surface_configure(xs, event->x, event->y, event->width,
                                        event->height);
         wlr_scene_node_set_position(&view->v.tree->node, event->x, event->y);
-    } else {
-        /* Managed windows keep the compositor's geometry. */
-        view_apply(&view->v);
+        view->v.x = event->x;
+        view->v.y = event->y;
+        view->v.w = event->width;
+        view->v.h = event->height;
+        return;
     }
+    struct view *v = &view->v;
+    /* Managed windows keep their placement, but X11 dialogs and toolkits size
+     * themselves with ConfigureRequest (SWT/Eclipse centers its workspace
+     * chooser before mapping). Honour the requested size even before the
+     * surface maps: the initial X11 geometry is the toolkit's placeholder
+     * (200x200 for SWT), not the real dialog size. */
+    if (event->width <= 0 && event->height <= 0) {
+        if (v->mapped) {
+            view_apply(v);
+        }
+        return;
+    }
+    if (v->maximized || v->fullscreen) {
+        if (v->mapped) {
+            view_apply(v);
+        }
+        return;
+    }
+    int decor_h = view->decor != NULL ? DECOR_HEIGHT : 0;
+    int w = event->width > 0 ? event->width : (v->w > 0 ? v->w : WINDOW_W);
+    int h_e = event->height > 0
+                  ? event->height
+                  : (v->h > decor_h ? v->h - decor_h : WINDOW_H);
+    int h = h_e + decor_h;
+    struct wlr_box wa = workarea(v->server);
+    if (w > wa.width) {
+        w = wa.width;
+    }
+    if (h > wa.height) {
+        h = wa.height;
+    }
+    if (w < 120) {
+        w = 120;
+    }
+    if (h < 80) {
+        h = 80;
+    }
+    if (!v->mapped) {
+        v->w = w;
+        v->h = h;
+        return;
+    }
+    int x = v->x + (v->w - w) / 2;
+    int y = v->y + (v->h - h) / 2;
+    if (x < wa.x) {
+        x = wa.x;
+    }
+    if (x + w > wa.x + wa.width) {
+        x = wa.x + wa.width - w;
+    }
+    if (y < wa.y) {
+        y = wa.y;
+    }
+    if (y + h > wa.y + wa.height) {
+        y = wa.y + wa.height - h;
+    }
+    view_set_geometry(v, x, y, w, h);
 }
 
 static void x11_view_request_activate(struct wl_listener *listener,
@@ -2250,7 +2338,8 @@ static void server_new_xwayland_surface(struct wl_listener *listener,
         free(view);
         return;
     }
-    if (!xs->override_redirect) {
+    bool unmanaged = x11_unmanaged(xs);
+    if (!unmanaged) {
         view_create_bg(&view->v);
     }
     view->content = wlr_scene_tree_create(view->v.tree);
@@ -2264,7 +2353,7 @@ static void server_new_xwayland_surface(struct wl_listener *listener,
        visible decor buffer would otherwise paint a stray titlebar at the
        output origin. */
     wlr_scene_node_set_enabled(&view->v.tree->node, false);
-    if (!xs->override_redirect) {
+    if (!unmanaged) {
         view->decor = decor_create(view->v.tree, WINDOW_W);
     }
     view->associate.notify = x11_view_associate;
