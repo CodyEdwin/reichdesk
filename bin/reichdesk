@@ -75,6 +75,10 @@ sync_gtk_theme() {
         >/dev/null 2>&1 || true
     dconf write /org/gnome/desktop/interface/font-name \
         "'JetBrainsMono Nerd Font 12'" >/dev/null 2>&1 || true
+    # GTK CSD headerbars (pcmanfm, Eclipse, Firefox, ...) take their button
+    # set from this layout; the schema default is 'appmenu:close' (close only).
+    dconf write /org/gnome/desktop/wm/preferences/button-layout \
+        "'appmenu:minimize,maximize,close'" >/dev/null 2>&1 || true
 }
 
 start_audio() {

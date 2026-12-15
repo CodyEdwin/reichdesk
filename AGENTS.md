@@ -48,6 +48,10 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.32.5 — set dconf button-layout to minimize,maximize,close and GTK
+  settings.ini gtk-decoration-layout (schema default was close-only); GTK CSD
+  apps (pcmanfm, Firefox, Eclipse) get all three titlebar buttons; verified
+  maximize/minimize clicks through the bridge.
 - 0.32.4 — honour X11 ConfigureRequest sizes (pre-map too) and treat X11
   splash/menu/dock/notification window types as unmanaged (no titlebar);
   fixes Eclipse's clipped workspace chooser and decorated splash.

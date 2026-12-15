@@ -1,5 +1,17 @@
 # Changelog — reichdesk
 
+## 0.32.5 — 2026-12-15
+
+- **Minimize / maximize buttons on GTK CSD titlebars.** `sync_gtk_theme` now
+  also writes `org.gnome.desktop.wm.preferences button-layout` =
+  `appmenu:minimize,maximize,close` (the schema default was `appmenu:close`,
+  so GTK headerbars only showed an X). The GTK3/GTK4 `settings.ini` assets
+  carry `gtk-decoration-layout=menu:minimize,maximize,close` too.
+- Verified: pcmanfm, Firefox and Eclipse (Wayland) headerbars show minimize
+  / maximize / close; clicking maximize fills the workarea and minimize hides
+  the window to the taskbar (pcmanfm tested through the bridge).
+- Note: apps already running keep their old headerbar until restarted.
+
 ## 0.32.4 — 2026-12-15
 
 - **X11 dialogs honour ConfigureRequest sizes** (including requests sent
