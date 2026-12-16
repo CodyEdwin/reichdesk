@@ -559,7 +559,6 @@ class Shell(Gtk.Window):
 
         start = Gtk.Button()
         start.add_css_class("start")
-        start.set_tooltip_text("Start")
         orb_path = "/usr/share/pixmaps/reicharch-orb.png"
         if os.path.exists(orb_path):
             orb = Gtk.Image.new_from_file(orb_path)
@@ -590,7 +589,6 @@ class Shell(Gtk.Window):
         self.notify_btn = Gtk.Button()
         self.notify_btn.add_css_class("apps")
         self.notify_btn.set_margin_start(6)
-        self.notify_btn.set_tooltip_text("Notifications")
         self.notify_btn.connect("clicked",
                                 lambda *_: self.toggle_notifications())
         box.append(self.notify_btn)
@@ -611,7 +609,6 @@ class Shell(Gtk.Window):
         # plugin a click target like xfce4-clock.
         self.clock = Gtk.Button()
         self.clock.add_css_class("clock")
-        self.clock.set_tooltip_text("Calendar")
         self.clock.connect("clicked", lambda *_: self.toggle_calendar())
         box.append(self.clock)
 
@@ -623,7 +620,6 @@ class Shell(Gtk.Window):
         self.desktop_btn = Gtk.Button(label="▭")
         self.desktop_btn.add_css_class("apps")
         self.desktop_btn.set_margin_start(6)
-        self.desktop_btn.set_tooltip_text("Show desktop")
         self.desktop_btn.connect("clicked",
                                  lambda *_: self.ipc.send("showdesktop"))
         box.append(self.desktop_btn)
@@ -631,14 +627,12 @@ class Shell(Gtk.Window):
         session = Gtk.Button(label="⏻")
         session.add_css_class("apps")
         session.set_margin_start(6)
-        session.set_tooltip_text("Session")
         session.connect("clicked", lambda *_: self.toggle_session_menu())
         box.append(session)
 
         settings = Gtk.Button(label="⚙")
         settings.add_css_class("apps")
         settings.set_margin_start(6)
-        settings.set_tooltip_text("Settings")
         settings.connect("clicked",
                          lambda *_: subprocess.Popen(["reich-settings"]))
         box.append(settings)
@@ -1040,7 +1034,6 @@ class Shell(Gtk.Window):
                 b.add_css_class("wscell")
                 if i == ws:
                     b.add_css_class("focused")
-                b.set_tooltip_text("Workspace %d" % (i + 1))
                 b.connect("clicked",
                           lambda _b, n=i: self.ipc.send("workspace %d" % n))
                 line.append(b)
@@ -1060,7 +1053,6 @@ class Shell(Gtk.Window):
                 b.add_css_class("focused")
             elif w["state"] == "m":
                 b.add_css_class("min")
-            b.set_tooltip_text("%s — %s" % (w["app"], w["title"]))
             b.connect("clicked", lambda _b, i=w["id"]: self.ipc.send("activate %d" % i))
             right = Gtk.GestureClick()
             right.set_button(3)

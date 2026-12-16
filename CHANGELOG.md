@@ -1,5 +1,24 @@
 # Changelog — reichdesk
 
+## 0.32.7 — 2026-12-16
+
+- **Fix recurring desktop freeze (panel/Start menu/desktop).** GTK4 tooltips and
+  `Gtk.Popover` on a wlr-layer-shell surface create an xdg-popup whose parent
+  is not an xdg-toplevel. The compositor cannot place it and GTK blocks its
+  main loop in `wl_display_dispatch_queue` waiting for a configure, so the
+  panel stopped responding (Start menu would not open), and hovering a tray,
+  taskbar or desktop icon could freeze that process permanently.
+- Removed tooltips from all layer-shell surfaces: `reich-shell` panel/taskbar/
+  workspace buttons, `reich_tray` buttons and `reich-desktop` icon tiles.
+  `reich-start`'s power `GtkPopover` is replaced with a layer-shell card, and
+  its close/power buttons no longer set tooltips.
+- Added `tests/layer_shell_test.py` to `tests/syntax.sh`; it fails if a
+  layer-shell client reintroduces tooltip/popover code paths.
+- Verified live through the native bridge: hover >1 s then click the Start orb,
+  open the power card, close it with Escape, close the menu, hover the tray/
+  taskbar/desktop then open the desktop context menu, and launch Terminal from
+  the Start menu (new xdg window maps normally).
+
 ## 0.32.6 — 2026-12-15
 
 - **Configurable mouse-wheel scroll direction.** `reich-settings` has a new

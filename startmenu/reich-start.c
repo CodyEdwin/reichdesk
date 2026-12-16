@@ -41,7 +41,7 @@ typedef struct {
     GtkWindow *win;
     GtkListBox *list;
     GtkSearchEntry *search;
-    GtkPopover *power_pop;
+    GtkWindow *power_win;
     GtkCssProvider *provider;
     GSocketService *service;
     UiConfig ui;
@@ -54,6 +54,7 @@ typedef struct {
 static Start *g_start;
 
 static void hide_menu(void);
+static void hide_power_menu(void);
 static void show_menu(void);
 static void toggle_menu(void);
 
@@ -505,6 +506,13 @@ static gboolean grab_focus_idle(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
+static void hide_power_menu(void) {
+    Start *st = g_start;
+    if (st != NULL && st->power_win != NULL) {
+        gtk_widget_set_visible(GTK_WIDGET(st->power_win), FALSE);
+    }
+}
+
 static void hide_menu(void) {
     Start *st = g_start;
     if (st == NULL || st->win == NULL ||
@@ -512,9 +520,7 @@ static void hide_menu(void) {
         return;
     }
     cancel_leave(st);
-    if (st->power_pop != NULL) {
-        gtk_popover_popdown(st->power_pop);
-    }
+    hide_power_menu();
     gtk_widget_set_visible(GTK_WIDGET(st->win), FALSE);
     st->was_active = FALSE;
 }
@@ -577,7 +583,12 @@ static gboolean on_key(GtkEventControllerKey *controller, guint keyval,
     (void)data;
     Start *st = g_start;
     if (keyval == GDK_KEY_Escape) {
-        hide_menu();
+        if (st->power_win != NULL &&
+            gtk_widget_get_visible(GTK_WIDGET(st->power_win))) {
+            hide_power_menu();
+        } else {
+            hide_menu();
+        }
         return TRUE;
     }
     if (keyval == GDK_KEY_Return || keyval == GDK_KEY_KP_Enter) {
@@ -642,6 +653,14 @@ static void on_motion_leave(GtkEventControllerMotion *controller,
     Start *st = g_start;
     if (st == NULL || st->win == NULL ||
         !gtk_widget_get_visible(GTK_WIDGET(st->win))) {
+        return;
+    }
+    /* The power card is a separate layer surface: moving from the menu to
+     * the card leaves the main surface, so keep the menu open until the card
+     * closes or focus is lost. */
+    if (st->power_win != NULL &&
+        gtk_widget_get_visible(GTK_WIDGET(st->power_win))) {
+        cancel_leave(st);
         return;
     }
     cancel_leave(st);
@@ -716,24 +735,39 @@ static void on_side_clicked(GtkButton *button, gpointer data) {
     hide_menu();
 }
 
-static void on_power_closed(GtkPopover *pop, gpointer data) {
-    (void)data;
-    Start *st = g_start;
-    if (st != NULL && st->power_pop == pop) {
-        st->power_pop = NULL;
-    }
+/* A layer-shell card (not GtkPopover: a popover on a layer surface creates a
+ * parentless xdg popup, which the compositor cannot place and which leaves
+ * GTK blocked waiting for a configure). */
+static void place_power_window(Start *st) {
+    gboolean bottom = st->ui.panel_bottom;
+    gtk_layer_set_anchor(st->power_win, GTK_LAYER_SHELL_EDGE_TOP, !bottom);
+    gtk_layer_set_anchor(st->power_win, GTK_LAYER_SHELL_EDGE_BOTTOM, bottom);
+    gtk_layer_set_anchor(st->power_win, GTK_LAYER_SHELL_EDGE_LEFT, TRUE);
+    gtk_layer_set_anchor(st->power_win, GTK_LAYER_SHELL_EDGE_RIGHT, FALSE);
+    gtk_layer_set_margin(st->power_win, GTK_LAYER_SHELL_EDGE_LEFT, 360);
+    int offset = st->ui.panel_height + 2 + (bottom ? 56 : 340);
+    gtk_layer_set_margin(st->power_win, GTK_LAYER_SHELL_EDGE_BOTTOM,
+                         bottom ? offset : 0);
+    gtk_layer_set_margin(st->power_win, GTK_LAYER_SHELL_EDGE_TOP,
+                         bottom ? 0 : offset);
 }
 
-static void on_power_clicked(GtkButton *button, gpointer data) {
-    (void)data;
-    Start *st = g_start;
-    if (st->power_pop != NULL) {
-        gtk_popover_popdown(st->power_pop);
+static void ensure_power_window(Start *st) {
+    if (st->power_win != NULL) {
         return;
     }
-    GtkWidget *pop = gtk_popover_new();
-    gtk_widget_add_css_class(pop, "start-power-menu");
+    GtkWidget *win = gtk_window_new();
+    gtk_window_set_application(GTK_WINDOW(win), st->app);
+    gtk_window_set_decorated(GTK_WINDOW(win), FALSE);
+    gtk_layer_init_for_window(GTK_WINDOW(win));
+    gtk_layer_set_namespace(GTK_WINDOW(win), "reich-start-power");
+    gtk_layer_set_layer(GTK_WINDOW(win), GTK_LAYER_SHELL_LAYER_OVERLAY);
+    gtk_layer_set_exclusive_zone(GTK_WINDOW(win), 0);
+    gtk_layer_set_keyboard_mode(GTK_WINDOW(win),
+                                GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+    gtk_window_set_default_size(GTK_WINDOW(win), 190, -1);
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    gtk_widget_add_css_class(box, "start-power-menu");
     const char *labels[] = {"Restart desktop", "Close session"};
     const char *cmds[] = {"restart", "stop"};
     for (int i = 0; i < 2; i++) {
@@ -742,11 +776,22 @@ static void on_power_clicked(GtkButton *button, gpointer data) {
                          (gpointer)cmds[i]);
         gtk_box_append(GTK_BOX(box), row);
     }
-    gtk_popover_set_child(GTK_POPOVER(pop), box);
-    gtk_widget_set_parent(pop, GTK_WIDGET(button));
-    g_signal_connect(pop, "closed", G_CALLBACK(on_power_closed), NULL);
-    st->power_pop = GTK_POPOVER(pop);
-    gtk_popover_popup(GTK_POPOVER(pop));
+    gtk_window_set_child(GTK_WINDOW(win), box);
+    st->power_win = GTK_WINDOW(win);
+}
+
+static void on_power_clicked(GtkButton *button, gpointer data) {
+    (void)button;
+    (void)data;
+    Start *st = g_start;
+    if (st->power_win != NULL &&
+        gtk_widget_get_visible(GTK_WIDGET(st->power_win))) {
+        hide_power_menu();
+        return;
+    }
+    ensure_power_window(st);
+    place_power_window(st);
+    gtk_window_present(st->power_win);
 }
 
 /* ------------------------------------------------------------------ */
@@ -786,7 +831,6 @@ static GtkWidget *build_header(void) {
 
     GtkWidget *close = gtk_button_new_with_label("✕");
     gtk_widget_add_css_class(close, "start-close");
-    gtk_widget_set_tooltip_text(close, "Close");
     g_signal_connect(close, "clicked", G_CALLBACK(on_close_clicked), NULL);
     gtk_box_append(GTK_BOX(head), close);
     return head;
@@ -864,7 +908,6 @@ static GtkWidget *build_footer(Start *st) {
 
     GtkWidget *power = gtk_button_new_with_label("⏻");
     gtk_widget_add_css_class(power, "start-power");
-    gtk_widget_set_tooltip_text(power, "Power");
     g_signal_connect(power, "clicked", G_CALLBACK(on_power_clicked), NULL);
     gtk_box_append(GTK_BOX(foot), power);
     return foot;

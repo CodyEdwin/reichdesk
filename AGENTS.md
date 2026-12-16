@@ -48,6 +48,11 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.32.7 — fix recurring panel/Start menu/desktop freeze: GTK tooltips
+  and GtkPopover on layer-shell surfaces create parentless xdg popups that
+  block GTK's main loop waiting for a configure; removed tooltips from
+  reich-shell/reich_tray/reich-desktop/reich-start and replaced the Start
+  power popover with a layer-shell card; guard test added.
 - 0.32.6 — reich-settings Input tab + ui.conf scroll_direction normal|natural
   (default normal); reich-display inverts discrete wheel axis unless natural,
   reloads on SIGUSR1; GTK scroll probe verified signs both modes.

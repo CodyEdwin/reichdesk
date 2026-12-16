@@ -135,7 +135,6 @@ class TrayItem:
         self.proxy.connect("g-signal", self.on_signal)
         self.button = Gtk.Button()
         self.button.add_css_class("tray")
-        self.button.set_tooltip_text(self.text())
         self.button.connect("clicked", self.activate)
         gesture = Gtk.GestureClick()
         gesture.set_button(3)
@@ -186,7 +185,6 @@ class TrayItem:
             image = Gtk.Image.new_from_icon_name(name)
             image.set_pixel_size(22)
         self.button.set_child(image)
-        self.button.set_tooltip_text(self.text())
 
     def on_signal(self, proxy, sender, signal, params):
         if signal in ("NewIcon", "NewTitle", "NewStatus", "NewToolTip"):

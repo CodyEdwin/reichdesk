@@ -800,7 +800,6 @@ class Desktop(Gtk.Window):
         tile.add_css_class("icon")
         tile.set_size_request(model.CELL_W - 8, model.CELL_H - 8)
         tile.append(content)
-        tile.set_tooltip_text(path)
         tile.set_focusable(False)
 
         click = Gtk.GestureClick()
