@@ -1,5 +1,20 @@
 # Changelog — reichdesk
 
+## 0.32.9 — 2026-12-16
+
+- **Honour clients that request maximize/fullscreen before mapping.** GTK4
+  apps commonly call `gtk_window_maximize()` before presenting; the xdg
+  `request_maximize` handler ignored requests while the view was unmapped, so
+  the compositor mapped the window at the default 900x620 size and dropped the
+  maximize. The client's own maximized state then disagreed with the
+  compositor configure, leaving the titlebar maximize button acting as a no-op
+  restore request. `xdg_view_map()` now applies the still-pending
+  `requested.maximized` / `requested.fullscreen` state after registering the
+  view, and logs the final geometry.
+- **Decoration lookup cleanup.** Added `view_decor()` so titlebar hit-testing
+  and cursor-shape selection use the correct per-kind decoration pointer
+  instead of aliasing `xdg_view` as `x11_view`.
+
 ## 0.32.8 — 2026-12-16
 
 - **Fix GTK menus becoming unresponsive after closing (File/Edit/View/Java/

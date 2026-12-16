@@ -451,14 +451,25 @@ static void view_sync(struct server *s) {
     }
 }
 
-static bool view_is_decorated(struct view *v) {
+static struct decor *view_decor(struct view *v) {
+    if (v == NULL || v->impl == NULL) {
+        return NULL;
+    }
     if (v->kind == VIEW_XDG) {
         struct xdg_view *xv = v->impl;
-        return xv->decor != NULL;
+        return xv->decor;
+    }
+    struct x11_view *xv = v->impl;
+    return xv->decor;
+}
+
+static bool view_is_decorated(struct view *v) {
+    if (v->kind == VIEW_XDG) {
+        return view_decor(v) != NULL;
     }
     struct x11_view *xv = v->impl;
     return xv->xsurface != NULL && !xv->xsurface->override_redirect &&
-           xv->decor != NULL;
+           view_decor(v) != NULL;
 }
 
 static void view_apply(struct view *v) {
@@ -1651,9 +1662,18 @@ static void xdg_view_map(struct wl_listener *listener, void *data) {
     int y = wa.y + (wa.height - h) / 2;
     view_set_geometry(v, x, y, w, h);
     view_register(v);
+    /* Clients commonly call gtk_window_maximize before presenting, so the
+     * request_maximize listener fires before the surface is mapped. Honour
+     * the still-pending requested state now instead of dropping it. */
+    if (view->xdg->toplevel->requested.maximized) {
+        view_maximize(v);
+    } else if (view->xdg->toplevel->requested.fullscreen) {
+        view_set_fullscreen(v, true);
+    }
     view_sync(v->server);
     view_focus(v);
-    wlr_log(WLR_INFO, "mapped xdg view at %d,%d %dx%d", x, y, w, h);
+    wlr_log(WLR_INFO, "mapped xdg view at %d,%d %dx%d", v->x, v->y, v->w,
+            v->h);
 }
 
 static void xdg_view_title(struct wl_listener *listener, void *data) {
@@ -2598,10 +2618,10 @@ static void update_cursor_shape(struct server *s) {
         }
         if (s->cursor->y >= v->y &&
             s->cursor->y < v->y + DECOR_HEIGHT) {
-            struct x11_view *xv = v->impl;
             double lx = s->cursor->x - v->x;
             double ly = s->cursor->y - v->y;
-            enum decor_button button = decor_button_at(xv->decor, lx, ly);
+            enum decor_button button =
+                decor_button_at(view_decor(v), lx, ly);
             cursor_wm(s, button == DECOR_BUTTON_NONE ? "fleur" : "pointer");
             return;
         }
@@ -3229,11 +3249,10 @@ static void cursor_button(struct wl_listener *listener, void *data) {
                 wlr_seat_pointer_notify_frame(server->seat);
                 return;
             }
-            struct x11_view *xv = v->impl;
             double lx = server->cursor->x - v->x;
             double ly = server->cursor->y - v->y;
             enum decor_button button =
-                decor_button_at(xv->decor, lx, ly);
+                decor_button_at(view_decor(v), lx, ly);
             if (button == DECOR_BUTTON_CLOSE) {
                 view_close(v);
             } else if (button == DECOR_BUTTON_MAXIMIZE) {

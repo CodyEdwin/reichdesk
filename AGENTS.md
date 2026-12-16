@@ -48,6 +48,9 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.32.9 — honour pending initial maximize/fullscreen at xdg map time (GTK
+  pre-present maximize was dropped, breaking titlebar maximize/restore);
+  view_decor() cleanup for titlebar hit-testing.
 - 0.32.8 — fix xdg popup configure loop from popup_commit() unconstraining on
   every commit; split place/constrain so menus stay responsive and reopen after
   closing (verified all six GTK menubar menus).
