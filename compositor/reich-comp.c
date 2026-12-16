@@ -1364,6 +1364,7 @@ struct popup_view {
     struct wlr_scene_tree *tree;
     struct wl_list link; /* server->popups */
     struct wl_event_source *position_idle;
+    bool configured;
     struct wl_listener map;
     struct wl_listener commit;
     struct wl_listener reposition;
@@ -1422,16 +1423,30 @@ static struct view *popup_root_view(struct popup_view *pv) {
     return NULL;
 }
 
-static void popup_position(struct popup_view *pv) {
+/* Place the popup scene node at the client's committed geometry. This is cheap
+ * and does NOT send a configure; safe to call from every surface commit. */
+static void popup_place(struct popup_view *pv) {
     /* Scheduling a popup configure before xdg_surface.initialized aborts in
      * wlroots; the initial configure is the compositor's job only once the
-     * client has committed the positioner. Position/unconstrain on map, when
+     * client has committed the positioner. Position/constrain on map, when
      * the surface is ready. */
     if (!pv->popup->base->initialized) {
         return;
     }
     struct wlr_box geo = pv->popup->current.geometry;
     wlr_scene_node_set_position(&pv->tree->node, geo.x, geo.y);
+}
+
+/* Re-run positioner constraints against the workarea and schedule a configure
+ * so the client can adjust its geometry. Must only be called on map, parent
+ * move/resize or popup reposition -- never from popup_commit(): calling
+ * wlr_xdg_popup_unconstrain_from_box() on every commit makes the client commit
+ * the configured geometry again, producing an endless configure/commit loop
+ * that floods GTK menus and leaves them failing to reopen. */
+static void popup_constrain(struct popup_view *pv) {
+    if (!pv->popup->base->initialized) {
+        return;
+    }
     struct wlr_box box = workarea(pv->server);
     struct view *root = popup_root_view(pv);
     if (root != NULL) {
@@ -1439,6 +1454,11 @@ static void popup_position(struct popup_view *pv) {
         box.y -= root->y;
     }
     wlr_xdg_popup_unconstrain_from_box(pv->popup, &box);
+}
+
+static void popup_position(struct popup_view *pv) {
+    popup_place(pv);
+    popup_constrain(pv);
 }
 
 static void popup_position_idle(void *data) {
@@ -1465,9 +1485,13 @@ static void view_reposition_popups(struct view *v) {
 
 static void popup_map(struct wl_listener *listener, void *data) {
     struct popup_view *pv = wl_container_of(listener, pv, map);
-    popup_position(pv);
+    popup_place(pv);
+    if (!pv->configured) {
+        pv->configured = true;
+        popup_constrain(pv);
+    }
     /* A popup that requested a grab (menus, popovers) needs keyboard focus so
-     * Escape and keyboard navigation work; the parent window stays the
+     * Escape and keyboard navigation works; the parent window stays the
      * focused_view for stacking/active styling. */
     if (pv->popup->seat != NULL) {
         focus_surface(pv->server, pv->popup->base->surface);
@@ -1476,7 +1500,16 @@ static void popup_map(struct wl_listener *listener, void *data) {
 
 static void popup_commit(struct wl_listener *listener, void *data) {
     struct popup_view *pv = wl_container_of(listener, pv, commit);
-    popup_position(pv);
+    popup_place(pv);
+    /* The first client commit initializes the xdg_surface; send exactly one
+     * initial positioner-constrained configure. Subsequent commits (including
+     * the client's response to that configure) only move the scene node:
+     * scheduling another configure on every commit loops forever and floods
+     * GTK menus with configure events. */
+    if (!pv->configured && pv->popup->base->initialized) {
+        pv->configured = true;
+        popup_constrain(pv);
+    }
 }
 
 static void popup_reposition(struct wl_listener *listener, void *data) {

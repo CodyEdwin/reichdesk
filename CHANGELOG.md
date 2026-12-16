@@ -1,5 +1,27 @@
 # Changelog — reichdesk
 
+## 0.32.8 — 2026-12-16
+
+- **Fix GTK menus becoming unresponsive after closing (File/Edit/View/Java/
+  Gradle/Help).** `reich-comp` called `popup_position()` from `popup_commit()`,
+  which invoked `wlr_xdg_popup_unconstrain_from_box()` on every popup surface
+  commit. Each unconstrain schedules a configure; the client acknowledges and
+  commits the configured geometry again, producing an endless configure/commit
+  loop (WAYLAND_DEBUG showed thousands of `xdg_popup.configure` events per
+  second while a menu was open). After closing a menu the flood/race could
+  leave GTK's next popover invisible or unresponsive until the compositor was
+  restarted.
+- Split popup placement from constraint scheduling: `popup_place()` only moves
+  the scene node to the client's committed geometry (safe on every commit);
+  `popup_constrain()` calls `wlr_xdg_popup_unconstrain_from_box()` exactly once
+  on the initial commit/map (`configured` flag), on parent move/resize, and on
+  explicit xdg popup reposition — never from ordinary commits.
+- Verified with `WAYLAND_DEBUG=client`: one configure per popup instead of a
+  continuous loop; File → click desktop to close → File reopens visibly; all six
+  menus (File/Edit/View/Java/Gradle/Help) open, close outside, and reopen
+  repeatedly with no GTK criticals. Live compositor updated and desktop
+  restarted.
+
 ## 0.32.7 — 2026-12-16
 
 - **Fix recurring desktop freeze (panel/Start menu/desktop).** GTK4 tooltips and

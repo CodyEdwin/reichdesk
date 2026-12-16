@@ -48,6 +48,9 @@ shell/                  reich-shell (layer-shell client) — phase 3
 
 ## History
 
+- 0.32.8 — fix xdg popup configure loop from popup_commit() unconstraining on
+  every commit; split place/constrain so menus stay responsive and reopen after
+  closing (verified all six GTK menubar menus).
 - 0.32.7 — fix recurring panel/Start menu/desktop freeze: GTK tooltips
   and GtkPopover on layer-shell surfaces create parentless xdg popups that
   block GTK's main loop waiting for a configure; removed tooltips from
